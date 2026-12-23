@@ -148,11 +148,17 @@ label_to_field: Dict[str, str] = {
     # --- Site Info ---
     "Site Info": "heading",
     "Site:": "site_name_s",
+    "Site shorthand:": "site_short_s",
+    "Alternative name:": "alternative_s",
     "Description:": "sitedesc_s",
     "Date Recorded:": "year_recorded_s",
     "Visit date:": "site_date_s",
     "Access:": "acces_s",
     "Nearest Village:": "vill_name_s",
+    "District:": "district_s",
+    "Province:": "province_s",
+    "Ethnicity:": "ethnicity_s",
+    "Revisited:": "revisited_s",
     "Closest River:": "nrprimrv_s",
     "Closest Stream:": "nrsecrv_s",
     "Visit Comments:": "visit_comm_s",
@@ -164,8 +170,7 @@ label_to_field: Dict[str, str] = {
     "Longitude:": "point_x_s",
     "Length:": "dimena_s",
     "Width:": "dimenb_s",
-    "Min Depth:": "estdepth_s",
-    "Max Depth:": "",
+    "Depth:": "estdepth_s",
     "Time Spent:": "time_spent_s",
 
     # --- Site Characteristics ---
@@ -176,16 +181,24 @@ label_to_field: Dict[str, str] = {
     # --- Site Conditions ---
     "Site Conditions": "heading",
     "Site Conditions Comments:": "condcomm_s",
-    "Caves:": "cave_fl_s",
+    "Cave floor:": "cave_fl_s",
+    "Cave mouth height:": "cvmthht_s",
+    "Cave mouth width:": "cvmthwd_s",
+    "Cave mouth direction:": "cvmthdir_s",
+    "Height above terrace (m):": "cvhtterr_s",
+    "Cave moisture:": "cavemoist_s",
+    "Pictographs:": "pictograph_s",
 
     # --- Recent Disturbance ---
     "Recent Disturbance": "heading",
-    "Distubance:": "recent_disturbance_s",
+    "Disturbance:": "recent_disturbance_s",
     "Disturbance Comments:": "distcomm_s",
 
     # --- Past Site Functions ---
     "Past Site Functions": "heading",
     "Past Site Function:": "past_site_functions_s",
+    "Kiln type:": "kiln_func_s",
+    "Rock art age:": "rockartage_s",
     "Past Functions Comments:": "pastfcomm_s",
 
     # --- Environmental Conditions ---
@@ -199,6 +212,7 @@ label_to_field: Dict[str, str] = {
     "Artifacts Present:": "artifacts_present_s",
     "Artifacts:": "oth_art_s",
     "Artifact Comments:": "artcomm_s",
+    "Bag ID:": "bag_id_s",
 }
 
 # Image types (Map handled separately)
@@ -221,6 +235,11 @@ IMAGE_TYPES: List[Tuple[str, str]] = [
 
 def escape(s: str) -> str:
     return html.escape(s or "", quote=True)
+
+
+def meta_value(value: str) -> str:
+    """Escape a metadata value, showing the "dubious site" flag in red."""
+    return escape(value).replace("dubious site", '<span class="dubious">dubious site</span>')
 
 
 def build_image_url(path: str) -> str:
@@ -292,7 +311,7 @@ def render_metadata_column(row: dict) -> str:
                 meta_rows_html.append(
                     "<tr>"
                     f"<th class='meta-label'>{escape(label)}</th>"
-                    f"<td class='meta-value'>{escape(value)}</td>"
+                    f"<td class='meta-value'>{meta_value(value)}</td>"
                     "</tr>"
                 )
             meta_rows_str = "".join(meta_rows_html)
@@ -340,7 +359,7 @@ def render_metadata_column(row: dict) -> str:
                 html_parts.append(
                     "<tr>"
                     f"<th class='meta-label'>{escape(label)}</th>"
-                    f"<td class='meta-value'>{escape(value)}</td>"
+                    f"<td class='meta-value'>{meta_value(value)}</td>"
                     "</tr>"
                 )
             html_parts.append("</tbody></table>")
@@ -600,6 +619,7 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
 .meta-table-inner { width: 100%; border-collapse: collapse; }
 .meta-label { text-align: left; vertical-align: top; width: 40%; padding: 3px 4px; font-weight: 600; }
 .meta-value { vertical-align: top; padding: 3px 4px; }
+.dubious { color: #c00; font-weight: 600; }
 /* ----- Geo section extras ----- */
 .geo-meta-cell { vertical-align: top; padding-right: 6px; }
 .geo-extra { vertical-align: top; width: 30%; padding-left: 6px; }

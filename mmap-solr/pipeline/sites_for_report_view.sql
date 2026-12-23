@@ -1,3 +1,8 @@
+-- Recreates the view behind the Site Catalog. Safe to run again:
+--   psql -v ON_ERROR_STOP=1 -d mmap -f pipeline/sites_for_report_view.sql
+-- Tablet records still marked known, duplicate or invalid are left out.
+-- Checkboxes are -1 when ticked. New columns may only be added at the end.
+CREATE OR REPLACE VIEW public.sites_for_report AS
  SELECT "Record_No",
     "SiteID",
     "Site_Num",
@@ -64,7 +69,7 @@
             ELSE ''::text
         END) ||
         CASE
-            WHEN "Megalith" = '-1'::integer::double precision THEN 'houa phan, '::text
+            WHEN "Megalith" = '-1'::integer::double precision THEN 'other megalithic, '::text
             ELSE ''::text
         END) ||
         CASE
@@ -81,6 +86,22 @@
         END) ||
         CASE
             WHEN "Surf_Scat" = '-1'::integer::double precision THEN 'surface scatter, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."MetalWork" = ('-1'::integer)::double precision) THEN 'metal working site, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Rock_Art" = ('-1'::integer)::double precision) THEN 'rock art, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."LogCoffTyp" = ('-1'::integer)::double precision) THEN 'log coffin, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Dubious" = ('-1'::integer)::double precision) THEN 'dubious site, '::text
             ELSE ''::text
         END, '-2'::integer) AS site_characteristics,
     "Site_Comm",
@@ -115,6 +136,22 @@
         END) ||
         CASE
             WHEN "Strat" = '-1'::integer::double precision THEN 'stratigraphy, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Trench" = ('-1'::integer)::double precision) THEN 'trench, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Moat" = ('-1'::integer)::double precision) THEN 'moat, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."War_Amer" = ('-1'::integer)::double precision) THEN 'used during American war, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."War_Other" = ('-1'::integer)::double precision) THEN 'used during other wars, '::text
             ELSE ''::text
         END, '-2'::integer) AS site_conditions,
     "CvMthHt",
@@ -159,6 +196,18 @@
         CASE
             WHEN "AnimAct" = '-1'::integer::double precision THEN 'animal activity, '::text
             ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."DepositRem" = ('-1'::integer)::double precision) THEN 'deposit removal, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Fire" = ('-1'::integer)::double precision) THEN 'fire, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."BombCrater" = ('-1'::integer)::double precision) THEN 'bomb crater, '::text
+            ELSE ''::text
         END, '-2'::integer) AS recent_disturbance,
     "DistComm",
     "left"((((((((
@@ -197,6 +246,14 @@
         CASE
             WHEN "MortCrem" = '-1'::integer::double precision THEN 'mortuary cremation, '::text
             ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Animist" = ('-1'::integer)::double precision) THEN 'animist practice, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."WarOccup" = ('-1'::integer)::double precision) THEN 'wartime occupation, '::text
+            ELSE ''::text
         END, '-2'::integer) AS past_site_functions,
     "PastFComm",
     "left"(((((((
@@ -230,6 +287,10 @@
         END) ||
         CASE
             WHEN "Grasslnd" = '-1'::integer::double precision THEN 'grassland, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Spring" = ('-1'::integer)::double precision) THEN 'spring, '::text
             ELSE ''::text
         END, '-2'::integer) AS environment,
     "NatVeg",
@@ -272,7 +333,7 @@
             ELSE ''::text
         END) ||
         CASE
-            WHEN "STware" = '-1'::integer::double precision THEN 'ceramics - stonware, '::text
+            WHEN "STware" = '-1'::integer::double precision THEN 'ceramics - stoneware, '::text
             ELSE ''::text
         END) ||
         CASE
@@ -297,6 +358,50 @@
         END) ||
         CASE
             WHEN "Beads" = '-1'::integer::double precision THEN 'glass or stone bead, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite".preform = '-1'::text) THEN 'lithics - preform, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Adze" = ('-1'::integer)::double precision) THEN 'lithics - adze, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."FlakedOth" = ('-1'::integer)::double precision) THEN 'lithics - other flaked, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."GrindStone" = ('-1'::integer)::double precision) THEN 'lithics - grinding stone, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."HammerPest" = ('-1'::integer)::double precision) THEN 'lithics - hammerstone/pestle, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Bangle" = ('-1'::integer)::double precision) THEN 'lithics - bangle, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."BangleCore" = ('-1'::integer)::double precision) THEN 'lithics - bangle core, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."GlazedPnt" = ('-1'::integer)::double precision) THEN 'ceramics - glazed painted stoneware, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Porcelain" = ('-1'::integer)::double precision) THEN 'ceramics - porcelain, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."NonVessel" = ('-1'::integer)::double precision) THEN 'ceramics - non-vessel, '::text
+            ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."WarArtif" = ('-1'::integer)::double precision) THEN 'wartime artifacts, '::text
             ELSE ''::text
         END, '-2'::integer) AS artifacts_present,
     "Oth_Art",
@@ -329,6 +434,10 @@
         CASE
             WHEN "SpelPhoto" = '-1'::integer::double precision THEN 'has spel photo, '::text
             ELSE ''::text
+        END ||
+        CASE
+            WHEN ("tblSite"."Env_Photo" = ('-1'::integer)::double precision) THEN 'has environment photo, '::text
+            ELSE ''::text
         END, '-2'::integer) AS image_info,
     "ImageNos",
     "txtImageName1",
@@ -344,6 +453,17 @@
     country,
     district,
     preform,
-    alternative
-   FROM "tblSite";
-   
+    alternative,
+    "tblSite"."CvMthWd",
+    "tblSite"."CvHtTerr",
+    "tblSite"."Pictograph",
+    "tblSite"."Kiln_Func",
+    "tblSite"."RockArtAge",
+    "tblSite"."Bag_ID",
+    CASE
+        WHEN ("tblSite"."Revisits" = ('-1'::integer)::double precision) THEN 'yes'::text
+        ELSE NULL::text
+    END AS "Revisited",
+    "tblSite"."Ethnicity"
+   FROM "tblSite"
+   WHERE ("tblSite"."Load_Status" IS NULL OR "tblSite"."Load_Status" = 'new'::text);
