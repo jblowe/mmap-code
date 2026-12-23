@@ -8,8 +8,10 @@ fi
 # header for the site-photos intermediate csv (was mmap-site-photos.header.csv)
 SITE_PHOTOS_HEADER="THUMBNAIL_ss\tDATE_s\tSITE_s\tTYPE_s\tFILENAME_s"
 
-psql -R"@@" -A -d "$CONNECT_STRING" -f pipeline/extract_sites_view.sql | \
-  perl -pe 's/[\r\n\t]/ /g;s/\|/\t/g;s/\@\@/\n/g' > mmap-dbsites.csv
+# footer=off: otherwise psql's "(N rows)" line gets loaded as if it were a site.
+# The final newline is kept as a newline, so the last field gains no trailing space.
+psql -P footer=off -R"@@" -A -d "$CONNECT_STRING" -f pipeline/extract_sites_view.sql | \
+  perl -pe 'chomp if eof; s/[\r\n\t]/ /g;s/\|/\t/g;s/\@\@/\n/g; $_ .= "\n" if eof' > mmap-dbsites.csv
 perl -i -pe 'if (/Site_Name/) {s/\t/_s\t/g;s/$/_s/;s/Record_No_s/id/;tr/A-Z/a-z/;s/ /_/g;s/\?//g;}' mmap-dbsites.csv
 grep site_name mmap-dbsites.csv | perl -pe 's/ +/_/g' > mmap-dbsites.header.csv
 
