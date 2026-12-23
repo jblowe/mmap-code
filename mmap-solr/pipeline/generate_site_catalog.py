@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 from typing import Dict, List, Tuple
 
+from load_tablet_sites import day_of  # reads the date formats in Site_Date
+
 
 # --- Front/back matter
 
@@ -454,24 +456,17 @@ def render_index_alpha(rows: List[dict]) -> str:
     """
     Index of sites in alphabetical order, rendered in as many columns as needed,
     with a maximum of 60 rows per column.
-    Each entry: Site Name (link to article) + coordinates (if any, link to Google Maps).
+    Each entry: Site Name (link to article) + date the site was recorded (if any).
     """
     items = []
     for row in rows:
         site = (row.get("site_name_s") or "").strip() or "(Unnamed site)"
         anchor = make_site_anchor(row)
 
-        lat_raw = (row.get("point_y_s") or "").strip()
-        lon_raw = (row.get("point_x_s") or "").strip()
-        lat = lon = None
-        try:
-            if lat_raw and lon_raw:
-                lat = float(lat_raw)
-                lon = float(lon_raw)
-        except ValueError:
-            lat = lon = None
-
-        items.append((site, anchor, lat, lon))
+        raw = (row.get("site_date_s") or "").strip()
+        day = day_of(raw)
+        # show a date we cannot read as it is, rather than dropping it
+        items.append((site, anchor, day.isoformat() if day else raw))
 
     items.sort(key=lambda x: x[0].lower())
 
@@ -489,14 +484,10 @@ def render_index_alpha(rows: List[dict]) -> str:
 
     for col in cols:
         parts.append('<td class="alpha-index-col"><ul class="alpha-index-ul">')
-        for site, anchor, lat, lon in col:
+        for site, anchor, recorded in col:
             site_link = f'<a href="#{escape(anchor)}">{escape(site)}</a>'
-            if lat is not None and lon is not None:
-                g = f'https://www.google.com/maps?q={lat:.6f},{lon:.6f}&z=14'
-                coord_link = f' <span class="alpha-coords">(<a href="{escape(g)}" target="_blank">{lat:.6f}, {lon:.6f}</a>)</span>'
-            else:
-                coord_link = ''
-            parts.append(f'<li>{site_link}{coord_link}</li>')
+            date = f' <span class="alpha-date">({escape(recorded)})</span>' if recorded else ''
+            parts.append(f'<li>{site_link}{date}</li>')
         parts.append('</ul></td>')
     parts.append('</tr></table>')
     parts.append('</div>')
