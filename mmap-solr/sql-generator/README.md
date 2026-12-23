@@ -39,7 +39,8 @@ CONNECT_STRING="postgresql://..." ./pipeline/reload_artifacts_core.sh mmap
 - `tblPrehistoric_Metal` and `tblPrills` are not loaded for now: they have no
   columns of their own.
 - Each document is one artifact. An artifact in several listed tables keeps
-  only the record loaded last.
+  only the record loaded last. The analysis tables are listed first, so the
+  record describing the object wins.
 
 ## Known incompleteness (flagged, not yet resolved)
 
