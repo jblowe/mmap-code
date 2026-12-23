@@ -15,23 +15,31 @@ mmap-artifacts Solr core.
    `get_tables.sh`, is no longer wired into the pipeline; it's parked in
    `../other/possibly-superseded/`.)
 
-`solr_sql/` is checked into the repo rather than treated as a build artifact,
-because it isn't cleanly reproducible from this generator alone right now:
-- `tblArtifact_Master.sql` and `"BC Artifact Inventory.sql"` aren't produced
-  by `generate_artifact_subtable_sql.py` at all.
-- The table list here doesn't match `pipeline/artifact_subtables.sh` 1:1 —
-  see the note below.
+`solr_sql/` is checked into the repo rather than treated as a build artifact.
+`tblArtifact_Master.sql` and the two `extract-mmap*.sql` files in it aren't
+produced by the generator.
 
-You'll need `CONNECT_STRING` set (or edit the hardcoded connection block at
-the top of the generator) before running it.
+Edit the connection block at the top of the generator before running it. It
+writes the `.sql` files into the current directory.
 
 ```bash
-# regenerate the per-subtable SQL (writes into solr_sql/, run from this directory)
-python generate_artifact_subtable_sql.py
+# regenerate the per-subtable SQL
+cd sql-generator/solr_sql && python ../generate_artifact_subtable_sql.py
 
 # reindex mmap-artifacts (run from the mmap-solr/ top level)
-CONNECT_STRING="postgresql://..." ../pipeline/reload_artifacts_core.sh mmap
+CONNECT_STRING="postgresql://..." ./pipeline/reload_artifacts_core.sh mmap
 ```
+
+## Rules for what gets loaded
+
+- Where the main table and a subtable share a column (ignoring case), the main
+  table wins: the subtable's column is left out of its query.
+- Artifacts with no record in any listed subtable are loaded from the main
+  table alone, with `record_status_s` = `incomplete: no subtable record`.
+- `tblPrehistoric_Metal` and `tblPrills` are not loaded for now: they have no
+  columns of their own.
+- Each document is one artifact. An artifact in several listed tables keeps
+  only the record loaded last.
 
 ## Known incompleteness (flagged, not yet resolved)
 

@@ -136,8 +136,7 @@ SELECT am.*,
   j32."Col_Ch_Desc",
   j32."Unkn_Alt_Desc",
   j32."PostDep_Comm",
-  j32."Gen_Comm",
-  j32."Entered_by"
+  j32."Gen_Comm"
 FROM "tblArtifact_Master" am
 
 JOIN "tblPotsNew" j32 ON j32."MMAP_Artifact_ID" = am."MMAP_Artifact_ID";

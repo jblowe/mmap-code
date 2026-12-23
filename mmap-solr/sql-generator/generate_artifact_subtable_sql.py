@@ -35,8 +35,22 @@ cur.execute("""
 """)
 columns = [c[0] for c in cur.fetchall()]
 
+
+def solr_name(column):
+    # the pipeline turns column names into Solr field names this way, so names
+    # differing only in case (Entered_By / Entered_by) would collide there
+    return column.lower().replace(' ', '_').replace('?', '')
+
+
+# when the main table and a subtable share a column, the main table wins
+main_names = {solr_name(c) for c in columns}
+
+# not loaded for now, see pipeline/artifact_subtables.sh
+skip_tables = {'tblPrehistoric_Metal', 'tblPrills'}
+
 for idx, table in enumerate(joined_tables, start=1):
-    sql = f'SELECT {main_alias}.*,\n  '
+    if table in skip_tables:
+        continue
     alias = f"j{idx}"
     join_clause = f'JOIN "{table}" {alias} ON {alias}."{shared_key}" = {main_alias}."{shared_key}"'
 
@@ -53,11 +67,12 @@ for idx, table in enumerate(joined_tables, start=1):
     select_columns = []
     for row in cur.fetchall():
         col = row[0]
-        if col not in columns:
+        if solr_name(col) not in main_names:
             select_columns.append(f'{alias}."{col}"')
         else:
             print(f'duplicate column {col} in {table}')
-    sql = sql + ",\n  ".join(select_columns)
+    # join with am.* first, so a table with no columns of its own gets no stray comma
+    sql = ",\n  ".join([f'SELECT {main_alias}.*'] + select_columns)
     sql += f"\nFROM \"{main_table}\" {main_alias}\n" + "\n" + join_clause + ";"
     with open(f'{table}.sql','w') as table_sql:
         print(sql, file=table_sql)

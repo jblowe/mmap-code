@@ -1,5 +1,4 @@
 SELECT am.*,
-  j13."Artifact_class",
   j13."Alloy",
   j13."Oli_Alloy",
   j13."Where_cut",

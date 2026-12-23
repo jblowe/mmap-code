@@ -26,10 +26,27 @@ curl -S -s "http://localhost:8983/solr/${TENANT}-${CORE}/update" --data '<commit
 # extract metadata
 ##############################################################################
 source pipeline/artifact_subtables.sh
-for table in "${tables[@]}"
+
+# artifacts with no record in any listed subtable are loaded from the main table
+# alone, and marked in record_status_s. The query is built here so that it always
+# agrees with the table list.
+MAIN_ONLY="tblArtifact_Master_only"
+{
+  echo "SELECT am.*, 'incomplete: no subtable record' AS \"Record_Status\""
+  echo 'FROM "tblArtifact_Master" am'
+  echo 'WHERE TRUE'
+  for t in "${tables[@]}"; do
+    echo "  AND NOT EXISTS (SELECT 1 FROM \"$t\" s WHERE s.\"MMAP_Artifact_ID\" = am.\"MMAP_Artifact_ID\")"
+  done
+  echo ';'
+} > solr_data/${MAIN_ONLY}.sql
+
+for table in "${tables[@]}" "${MAIN_ONLY}"
 do
   echo "table: solr_data/${table}"
-  time psql -R"@@" -A -d "$CONNECT_STRING" -f sql-generator/solr_sql/${table}.sql | \
+  query=sql-generator/solr_sql/${table}.sql
+  if [[ ${table} == "${MAIN_ONLY}" ]]; then query=solr_data/${table}.sql; fi
+  time psql -R"@@" -A -d "$CONNECT_STRING" -f ${query} | \
     perl -pe 's/[\r\n\t]/ /g;s/\|/\t/g;s/\@\@/\n/g' > solr_data/${table}.csv
   perl -i -pe 's/ 00:00:00//g;s#Q:.##g;' solr_data/${table}.csv
   ##############################################################################
