@@ -34,3 +34,35 @@ separate process.
 `mmap-sites.csv`, `mmap-sites.fields.txt`, `site_report.html`,
 `files-to-convert*.txt`, and `solr_data/` are pipeline outputs, not source —
 see `.gitignore`.
+
+#### Historical note: renaming photo folders (December 2026)
+
+Some site names in `tblSite` were revised, and the photo folders
+(`YYYY_MM_DD <site name>`) have to match the database exactly.
+`ops/rename_site_folders.sh` renames them; the old-to-new list is inside the
+script, so add to it before using it again.
+
+```bash
+ops/rename_site_folders.sh TOPDIR           # dry run, changes nothing
+ops/rename_site_folders.sh --apply TOPDIR   # rename, and write a log here
+```
+
+On Windows use `ops/rename_site_folders.ps1` (same name list; keep the two in step):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rename_site_folders.ps1 E:\          # dry run
+powershell -ExecutionPolicy Bypass -File rename_site_folders.ps1 E:\ -Apply   # rename
+```
+
+Status:
+
+- MacBook (`~/image_repos/LaosPhotos`): done 2026-12-22 (89 folders).
+- WEH drive ("My Passport"): **not done** (see dry run before applying). The drive is
+  NTFS, which macOS mounts read-only. Run the PowerShell script on a Windows
+  machine.
+- EC2 (`/mnt/images/LaosPhotos`): **not done**. Rename `originals` and
+  `derivatives` together, before the nightly job next runs.
+
+Also check `pipeline/load_tablet_gis.sh`: it recognizes existing sites by
+`Site_Name` only, so tablet files that still use old names would add renamed
+sites a second time.

@@ -573,7 +573,7 @@ def main():
     global URL_PREFIX
 
     if 'local' in sys.argv[2].lower():
-        URL_PREFIX = "http://localhost:3002/mmap-images/"  # for local infrared server
+        URL_PREFIX = "http://mmap-sites.localhost:8000/mmap-images/"  # for local image server
     elif 'aws' in sys.argv[2].lower():
         URL_PREFIX = "https://mmap-sites.johnblowe.com/mmap-images/"  # for jbs aws instance
     else:
