@@ -9,9 +9,8 @@ cd /home/ubuntu/mmap-code/mmap-solr/
 # update derivatives
 time ./pipeline/build_derivatives.sh ${PHOTO_DIR}/originals ${PHOTO_DIR}/derivatives >> mmap-derivatives.txt 2>&1
 
-# concatenate all tablet GIS files together and process into postgres
-cat /mnt/images/MMAP_GIS_data/* > csvtoload.csv
-time ./pipeline/load_tablet_gis.sh csvtoload.csv "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv >> mmap-loadpostgres.txt 2>&1
+# load tablet records into postgres, one export file at a time
+time ./pipeline/load_tablet_gis.sh /mnt/images/MMAP_GIS_data "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv >> mmap-loadpostgres.txt 2>&1
 
 # reload artifacts solr core
 time ./pipeline/reload_artifacts_core.sh mmap >> mmap-reload-artifacts.txt 2>&1

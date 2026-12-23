@@ -1,9 +1,3 @@
-python pipeline/csv_to_postgres.py \
-  "$1" \
-  '"public"."tblSite"' \
-  "$2" \
-  "$3" \
-  --null-blank \
-  --dedupe-skip \
-  --dedupe-cols "Site_Name"
-
+#!/bin/bash
+# usage: load_tablet_gis.sh CSV_FILE_OR_FOLDER CONNECT_STRING MAPPING.csv [--dry-run]
+exec python3 "$(dirname "$0")/load_tablet_sites.py" "$@"
