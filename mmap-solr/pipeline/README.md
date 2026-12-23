@@ -32,7 +32,7 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | Step | Script | Notes |
 |---|---|---|
 | 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. |
-| 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh csvtoload.csv "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv`. Wraps `csv_to_postgres.py`, dedupes on `Site_Name`. |
+| 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh csvtoload.csv "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv`. Wraps `csv_to_postgres.py`, dedupes on `Site_Name`. Columns missing from an older export are left empty, with a warning. |
 | 3 | `reload_artifacts_core.sh` | `./pipeline/reload_artifacts_core.sh mmap`. Reads `sql-generator/solr_sql/*.sql` (see `../sql-generator/README.md` for how those are generated/maintained). |
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
 | 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws>`. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |

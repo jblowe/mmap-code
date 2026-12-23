@@ -199,12 +199,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         if reader.fieldnames is None:
             raise ValueError("CSV has no header row (DictReader needs headers).")
 
-        missing = [csv_col for _, csv_col in mapping if csv_col not in reader.fieldnames]
+        # Exports from older form versions lack newer fields: skip those columns
+        # (they stay NULL), but never skip a column needed to detect duplicates.
+        missing = [(t, c) for t, c in mapping if c not in reader.fieldnames]
         if missing:
-            raise ValueError(
-                "CSV is missing required column(s) referenced by mapping: "
-                + ", ".join(missing)
-                + "\nCSV headers are: " + ", ".join(reader.fieldnames)
+            needed = [c.strip() for c in args.dedupe_cols.split(',')] if args.dedupe_skip else []
+            if len(missing) == len(mapping) or any(t in needed for t, _ in missing):
+                raise ValueError(
+                    "CSV is missing required column(s) referenced by mapping: "
+                    + ", ".join(c for _, c in missing)
+                    + "\nCSV headers are: " + ", ".join(reader.fieldnames)
+                )
+            print("WARNING: not in the CSV, so left empty: "
+                  + ", ".join(c for _, c in missing), file=sys.stderr)
+            mapping = [(t, c) for t, c in mapping if c in reader.fieldnames]
+            col_idents = [sql.Identifier(t) for t, _ in mapping]
+            insert_sql = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+                table_ident,
+                sql.SQL(", ").join(col_idents),
+                sql.SQL(", ").join([sql.Placeholder() for _ in mapping])
             )
 
         row_count = 0

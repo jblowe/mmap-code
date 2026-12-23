@@ -1,0 +1,21 @@
+# Database changes
+
+One-off SQL scripts for the `mmap` database, run by hand with `psql`. Take a
+backup first. Run them in this order:
+
+| Script | What it does |
+|---|---|
+| `2026-12-22_update_tblSite.sql` | Revised site and village names, districts and provinces. Keeps a copy of the old table as `tblSite_backup_20261222`. Stops without changing anything if an old name is not found. Run once. |
+| `2026-12-22_update_other_tables.sql` | The same site renames in the artifact and bag tables. Run once, after the one above. |
+| `2026-12-22_add_tblSite_form_columns.sql` | Adds columns for the newer QField form fields. Safe to repeat. |
+
+```bash
+psql -v ON_ERROR_STOP=1 -h HOST -p PORT -U USER -d mmap -f SCRIPT.sql
+```
+
+Put the password in `~/.pgpass` (mode 600), never in this repository.
+
+Run the column script before using the updated
+`pipeline/tablet_to_postgres_columns.csv`, or the tablet load will fail.
+
+`sites_for_report` does not show the new columns yet.
