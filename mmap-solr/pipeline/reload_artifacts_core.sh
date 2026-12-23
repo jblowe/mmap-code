@@ -41,6 +41,9 @@ MAIN_ONLY="tblArtifact_Master_only"
   echo ';'
 } > solr_data/${MAIN_ONLY}.sql
 
+# files of the analysis tables done so far, whose fields are added to later ones
+analysis_files=()
+
 for table in "${tables[@]}" "${MAIN_ONLY}"
 do
   echo "table: solr_data/${table}"
@@ -85,6 +88,15 @@ do
   # clear out the existing data
   ##############################################################################
   mv d10.csv solr_data/4solr.${table}.csv
+  ##############################################################################
+  # add the fields from the analysis tables
+  ##############################################################################
+  if [[ " ${analysis_tables[*]} " == *" ${table} "* ]]; then
+    python3 pipeline/add_analysis_fields.py --analysis solr_data/4solr.${table}.csv "${analysis_files[@]}"
+    analysis_files+=(solr_data/4solr.${table}.csv)
+  elif [[ ${table} != "${MAIN_ONLY}" ]]; then
+    python3 pipeline/add_analysis_fields.py solr_data/4solr.${table}.csv "${analysis_files[@]}"
+  fi
   ##############################################################################
   # this POSTs the csv to the Solr / update endpoint
   # note, among other things, the overriding of the encapsulator with \

@@ -39,8 +39,16 @@ CONNECT_STRING="postgresql://..." ./pipeline/reload_artifacts_core.sh mmap
 - `tblPrehistoric_Metal` and `tblPrills` are not loaded for now: they have no
   columns of their own.
 - Each document is one artifact. An artifact in several listed tables keeps
-  only the record loaded last. The analysis tables are listed first, so the
-  record describing the object wins.
+  the record loaded last. The analysis tables are listed first, so the record
+  describing the object wins, and `pipeline/add_analysis_fields.py` adds the
+  analysis fields to it. A value in the object record is never replaced; where
+  two analysis tables disagree, the later one in the list wins.
+- `corrosion` from the analysis tables is loaded as `analysis_corrosion_s`,
+  because it means something else than `corrosion_s` on the object record.
+- Several rows for one artifact in an analysis table become one, with differing
+  values joined by `; `. For pot locations there is one `potloc_*` field per
+  place on the pot, listing the characteristics seen there. Characteristics
+  recorded as not observed are left out.
 
 ## Known incompleteness (flagged, not yet resolved)
 
