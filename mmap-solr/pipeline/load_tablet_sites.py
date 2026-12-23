@@ -158,6 +158,9 @@ def read_records(source, mapping):
         unmapped = [h for h in headers if h not in {c for _, c in mapping} | IGNORED_HEADERS]
         if unmapped:
             print(f"WARNING, {path.name}: not in the mapping file, so NOT loaded: {', '.join(unmapped)}")
+        absent = [c for _, c in mapping if c not in headers]
+        if absent:
+            print(f"WARNING, {path.name}: column not in this file, so left empty: {', '.join(absent)}")
         for number, row in enumerate(rows, start=2):
             record = {t: normalize_csv_value(row.get(c), True) for t, c in columns}
             if any(canonical(v) for v in record.values()):
