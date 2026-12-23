@@ -6,14 +6,11 @@
 # this script inspired by https://github.com/Brown-University-Library/bul-traject/blob/master/solr7/define_schema.sh
 # thanks!
 
-# for solr as deployed on my laptop
-SOLR_CMD=solr
-
-# for AWS
-# SOLR_CMD=/snap/solr/1/bin/solr
-
-# for solr as deployed on Ubuntu servers
-# SOLR_CMD=/opt/solr/bin/solr
+# defaults to the solr on your PATH (e.g. on a laptop); override by exporting
+# SOLR_CMD before running this script:
+#   AWS:             export SOLR_CMD=/snap/solr/1/bin/solr
+#   Ubuntu servers:  export SOLR_CMD=/opt/solr/bin/solr
+SOLR_CMD=${SOLR_CMD:-solr}
 
 SOLR_PORT="8983"
 

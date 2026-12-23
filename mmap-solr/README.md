@@ -33,6 +33,4 @@ separate process.
 
 `mmap-sites.csv`, `mmap-sites.fields.txt`, `site_report.html`,
 `files-to-convert*.txt`, and `solr_data/` are pipeline outputs, not source —
-see `.gitignore`. (`mmap-sites.fields.txt` is currently still tracked in git
-from before this reorg; worth a deliberate `git rm --cached` at some point,
-not done here.)
+see `.gitignore`.

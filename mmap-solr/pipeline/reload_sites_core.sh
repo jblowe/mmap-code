@@ -51,7 +51,7 @@ python pipeline/merge_sites_and_photos.py mmap-dbsites.csv mmap-site-photos.csv 
 head -1 mmap-sites.csv | perl -pe 's/\t/\n/g;s/\r//g;' > mmap-sites.fields.txt
 
 # load the whole shebang into solr core mmap-sites
-# (core creation, if ever needed by hand: other/possibly-superseded/makesolrcores.sh mmap-sites)
+# (core creation, if ever needed by hand: ops/makesolrcores.sh mmap-sites)
 ./pipeline/load_sites_into_solr.sh mmap-sites mmap-sites
 
 rm *.tmp

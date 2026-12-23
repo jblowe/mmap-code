@@ -24,6 +24,6 @@ Each directory has its own README with setup and usage details.
 cd mmap-solr
 ./update_mmap.sh
 
-# make_derivatives.sh creates a parallel dir of smaller images
-./make_derivatives.sh --clean --size 640 --quality 70 ORIGINAL_DIR DERIVATIVES_DIR
+# build_derivatives.sh creates a parallel dir of smaller images
+./pipeline/build_derivatives.sh --clean --size 640 --quality 70 ORIGINAL_DIR DERIVATIVES_DIR
 ```

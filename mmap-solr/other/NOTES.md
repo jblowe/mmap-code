@@ -5,14 +5,6 @@ Everything here is unrelated to, or not currently wired into, the
 deleted during the mmap-solr reorg — this is a parking lot, not a trash can.
 Review each subdirectory and decide what to keep, delete, or fold back in.
 
-### ⚠️ geocoding-experiments/geocoding.py
-
-Contains a **hardcoded Google Maps API key** in plaintext
-(`gmaps = googlemaps.Client(key='AIzaSy...')`). It was already untracked
-before this reorg (never committed), so there's no git history to scrub, but
-it shouldn't be added to version control as-is. Recommend rotating the key
-and/or moving it to an env var before this file goes anywhere near a commit.
-
 ### geocoding-experiments/
 
 A side project enriching the Laos site list with Lao-script names and admin
@@ -44,8 +36,6 @@ Scripts that look like earlier or alternate versions of things now living in
 `pipeline/` or `sql-generator/`, or that aren't called by anything anymore.
 Flagged for a keep/delete decision rather than removed outright:
 
-- `makesolrcores.sh` — drops/recreates all Solr cores by hand; referenced
-  only in `ops/ec2_notes.md` as a manual fallback.
 - `solrETL-sites-big.sh` — looks like an earlier version of
   `pipeline/load_sites_into_solr.sh`.
 - `md_full_options.sh` — near-duplicate of `pipeline/build_derivatives.sh`
