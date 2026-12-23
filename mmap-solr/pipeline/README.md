@@ -55,23 +55,32 @@ in `../other/db-migration-notes/*.orig` for reference.
 
 ## Tablet records
 
-`load_tablet_sites.py` reads each CSV export in the folder, matches columns by
-the mapping file, and adds what it has not loaded before. It never removes or
-rewrites existing values. Each run prints what it added and why; try
-`--dry-run` first. `Load_Status` in `tblSite` says what to check:
+`load_tablet_sites.py` reads each CSV export in the folder and matches columns
+by the mapping file. Each run prints what it did and why; try `--dry-run` first.
+
+A record is **the same site** as an accepted row when the name (ignoring case
+and spaces), the place (within 50 m) and the date recorded all agree. Then:
+
+- if its `Last_Modif` is later than the row's `Last_Modified`, it **replaces**
+  the row. Columns present in the file are taken as they are, so clearing a box
+  clears it in the database. `SiteID` and `Initial_Date` are never cleared.
+- otherwise, or with no `Last_Modif`, it is **ignored** (and reported).
+
+A record that matches no row is added, with `Load_Status` set:
 
 | Status | Meaning |
 |---|---|
 | `new` | No match found. Shown in the Site Catalog and search. |
-| `known` | Same name, place and date as an existing site, but values differ. Hidden. |
-| `duplicate` | Similar name, or within 50 m of an existing site. Hidden. |
+| `duplicate` | Similar name, within 50 m, or same site on another date. Hidden. |
 | `invalid` | No name, or no coordinates in Laos or Thailand. Hidden. |
 
 To accept a row, empty its status. To reject one, **leave it marked; do not
-delete it**, or it is loaded again on the next run (the row's `Load_Hash` is
-what stops that).
+delete it**, or it is loaded again on the next run.
+
+A change made by hand in the database stamps `Last_Modified`, so an older tablet
+record cannot undo it. A tablet edit made later still replaces the whole record.
+Earlier versions are kept in `tblSite_history`:
 
 ```sql
-select "Record_No", "Site_Name", "Load_Status" from "tblSite"
- where "Load_Status" is not null order by 1;
+select replaced_at, old_row from "tblSite_history" where "Record_No" = 1 order by 1 desc;
 ```

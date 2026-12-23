@@ -9,7 +9,7 @@ Target device: Samsung Galaxy Tab Active5 5G (SM-X308U), portrait.
 ## Install on a tablet
 
 1. Zip the version folder:
-   `zip -r mmap-v2.2.0.zip mmap-v2.2.0 -x '*.DS_Store'`
+   `zip -r mmap-v2.2.1.zip mmap-v2.2.1 -x '*.DS_Store'`
 2. Copy the zip to the tablet and import it in QField (Open local file,
    Import project from ZIP).
 3. Open the `.qgs`, turn on digitizing or open the attribute table, and tap the
@@ -20,10 +20,17 @@ Collect data from a tablet before replacing its project with a new version.
 ## Getting data into the database
 
 Export the site layer as CSV, then use `pipeline/load_tablet_gis.sh` (see
-`pipeline/README.md`). Ticked boxes load as -1. The loader skips any site
-whose name is already in `tblSite`.
+`pipeline/README.md`). Ticked boxes load as -1. See "Tablet records" there
+for how changes to existing sites are handled.
 
 ## Versions
+
+### mmap-v2.2.1 (23 December 2026)
+
+- `Initial_Da` and `Last_Modif` now hold date and time and fill in by
+  themselves: on creation, and `Last_Modif` again on each saved change. The
+  database loader needs `Last_Modif` to apply a change. Keep tablet clocks on
+  Laos time.
 
 ### mmap-v2.2.0 (22 December 2026)
 

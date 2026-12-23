@@ -7,26 +7,31 @@ load_tablet_sites.py - add tablet records to tblSite, marking what needs a look.
 SOURCE is a CSV export or a folder of them; each file is read on its own.
 MAPPING is tablet_to_postgres_columns.csv (tblSite column, CSV column).
 
-Every record gets a fingerprint ("Load_Hash") of its filled-in values. A record
-already loaded, or one that adds nothing to the site it matches, is skipped.
-Everything else is inserted, with "Load_Status" set to one of:
+Every record gets a fingerprint ("Load_Hash") of its filled-in values, so a
+record is only dealt with once. A record is the same site as an accepted row
+when name, place and date recorded all agree. Then, if its Last_Modif is later
+than the row's Last_Modified, it replaces the row (the database keeps the old
+version in tblSite_history). Otherwise it is ignored. A record without
+Last_Modif never replaces anything.
+
+A record matching no row is inserted, with "Load_Status" set to one of:
 
   new        no match found
-  known      same name, place and date as an existing site, but values differ
   duplicate  looks like an existing site: similar name, or very close by
   invalid    no name, or coordinates missing or outside Laos and Thailand
 
-Existing rows are never changed, apart from noting a fingerprint on a row that
-already holds everything in the tablet record. To reject a loaded row, leave it
-marked rather than deleting it, or it comes back on the next run.
+To reject a loaded row, leave it marked rather than deleting it, or it comes
+back on the next run.
 """
 import argparse
 import csv
 import difflib
 import hashlib
 import math
+import re
 import sys
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from csv_to_postgres import _import_psycopg, normalize_csv_value, read_mapping
@@ -37,6 +42,10 @@ NEARBY_METRES = 50
 SIMILAR_NAME = 0.85
 EMPTY = (None, "", 0, "0")  # an unticked box counts as empty
 IGNORED_HEADERS = {"fid", "id", "Record_No", "geom", "X", "Y"}
+ACCEPTED = (None, "", "new")            # rows a tablet record may replace
+NEVER_CLEARED = ("SiteID", "Initial_Date")
+DATE_COLUMNS = ("Site_Date", "Initial_Date", "Last_Modified")
+LAOS_TIME = timezone(timedelta(hours=7))
 
 
 def canonical(value):
@@ -87,8 +96,48 @@ def metres(a, b):
     return math.hypot(dx, dy)
 
 
-def plain_date(value):
-    return "".join(c for c in str(value or "") if c.isdigit())[:8]
+def parse_when(value):
+    """A date or date and time, as Laos local time; None if empty or unreadable.
+
+    Accepts year/month/day, as tablets export, and the month/day/year of the
+    older records.
+    """
+    if isinstance(value, datetime):
+        return value
+    text = str(value or "").strip()
+    m = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})(.*)$", text)
+    if m:
+        year, month, day, rest = m.groups()
+    else:
+        m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(.*)$", text)
+        if not m:
+            return None
+        month, day, year, rest = m.groups()
+    year = int(year) + (2000 if len(year) == 2 else 0)
+    hour = minute = second = 0
+    zone = None
+    t = re.match(r"[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AP]M)?\s*(Z|[+-]\d{2}:?\d{2})?",
+                 rest, re.IGNORECASE)
+    if t:
+        hour, minute, second = int(t[1]), int(t[2]), int(t[3] or 0)
+        if t[4]:
+            hour = hour % 12 + (12 if t[4].upper() == "PM" else 0)
+        zone = t[5]
+    try:
+        when = datetime(year, int(month), int(day), hour, minute, second)
+    except ValueError:
+        return None
+    if zone:
+        digits = zone.upper().replace("Z", "+0000").replace(":", "")
+        offset = timedelta(hours=int(digits[1:3]), minutes=int(digits[3:]))
+        when = when.replace(tzinfo=timezone(-offset if digits[0] == "-" else offset))
+        when = when.astimezone(LAOS_TIME).replace(tzinfo=None)
+    return when
+
+
+def day_of(value):
+    when = parse_when(value)
+    return when.date() if when else None
 
 
 def same_value(a, b):
@@ -100,8 +149,17 @@ def same_value(a, b):
         return a == b
 
 
+def same(column, a, b):
+    if column == "Site_Date" and day_of(a) and day_of(b):
+        return day_of(a) == day_of(b)
+    if column in DATE_COLUMNS and parse_when(a) and parse_when(b):
+        return parse_when(a) == parse_when(b)
+    return same_value(a, b)
+
+
 def adds_nothing(record, row):
-    return all(same_value(v, row.get(k)) for k, v in record.items() if canonical(v))
+    return all(same(k, v, row.get(k)) for k, v in record.items()
+               if canonical(v) and k != "Last_Modified")
 
 
 def classify(record, rows):
@@ -123,17 +181,17 @@ def classify(record, rows):
         distance = metres(here, coordinates(row))
         same_name = name == other
         if same_name or similar(name, other) or distance <= NEARBY_METRES:
-            scored.append((not same_name, distance, row))
+            is_same = (same_name and distance <= NEARBY_METRES
+                       and row.get("Load_Status") in ACCEPTED
+                       and day_of(record.get("Site_Date")) == day_of(row.get("Site_Date")))
+            scored.append((not is_same, not same_name, distance, row))
     if not scored:
         return "new", None, ""
-    scored.sort(key=lambda s: s[:2])
-    other_name, distance, row = scored[0]
+    scored.sort(key=lambda s: s[:3])
+    differs, _, distance, row = scored[0]
     where = "no coordinates" if math.isinf(distance) else f"{distance:.0f} m away"
     note = f"matches Record_No {row['Record_No']} '{row.get('Site_Name')}' ({where})"
-    if (not other_name and distance <= NEARBY_METRES
-            and plain_date(record.get("Site_Date")) == plain_date(row.get("Site_Date"))):
-        return "known", row, note
-    return "duplicate", row, note
+    return ("duplicate" if differs else "same"), row, note
 
 
 def read_records(source, mapping):
@@ -163,6 +221,12 @@ def read_records(source, mapping):
             print(f"WARNING, {path.name}: column not in this file, so left empty: {', '.join(absent)}")
         for number, row in enumerate(rows, start=2):
             record = {t: normalize_csv_value(row.get(c), True) for t, c in columns}
+            for column in ("Initial_Date", "Last_Modified"):
+                if record.get(column):
+                    when = parse_when(record[column])
+                    if not when:
+                        print(f"WARNING, {path.name} line {number}: unreadable {column} '{record[column]}' ignored")
+                    record[column] = when and when.isoformat(sep=" ")
             if any(canonical(v) for v in record.values()):
                 yield f"{path.name} line {number}", record
 
@@ -186,6 +250,11 @@ def main():
             sql.SQL(", ").join(sql.Placeholder() * len(record))), list(record.values()))
         return cur.fetchone()[0]
 
+    def update(record_no, changes):
+        cur.execute(sql.SQL('UPDATE "tblSite" SET {} WHERE "Record_No" = %s').format(
+            sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes)),
+            list(changes.values()) + [record_no])
+
     cur.execute('SELECT * FROM "tblSite"')
     names = [d[0] for d in cur.description]
     rows = [dict(zip(names, r)) for r in cur.fetchall()]
@@ -203,23 +272,40 @@ def main():
         label = f"{where}: '{record.get('Site_Name') or ''}'"
         cur.execute("SAVEPOINT one_record")
         try:
-            if match is not None and adds_nothing(record, match):
-                if not match.get("Load_Hash"):
-                    cur.execute('UPDATE "tblSite" SET "Load_Hash" = %s WHERE "Record_No" = %s',
-                                (digest, match["Record_No"]))
-                    match["Load_Hash"] = digest
-                counts["adds nothing"] += 1
+            if status == "same":
+                incoming = parse_when(record.get("Last_Modified"))
+                current = parse_when(match.get("Last_Modified"))
+                differs = [k for k, v in record.items()
+                           if k != "Last_Modified" and not same(k, v, match.get(k))
+                           and not (k in NEVER_CLEARED and not canonical(v))]
+                if incoming and (current is None or incoming > current):
+                    changes = {k: record[k] for k in differs}
+                    changes.update(Last_Modified=record["Last_Modified"], Load_Hash=digest)
+                    update(match["Record_No"], changes)
+                    match.update(changes)
+                    if differs:
+                        counts["replaced"] += 1
+                        print(f"replaced  Record_No {match['Record_No']}  {label}  changed {', '.join(differs)}")
+                    else:
+                        counts["adds nothing"] += 1
+                    seen.add(digest)
+                elif adds_nothing(record, match):
+                    if not match.get("Load_Hash"):
+                        update(match["Record_No"], {"Load_Hash": digest})
+                        match["Load_Hash"] = digest
+                    counts["adds nothing"] += 1
+                    seen.add(digest)
+                else:
+                    reason = "no Last_Modif" if not incoming else "not newer than the database"
+                    counts[f"ignored, {reason}"] += 1
+                    print(f"ignored   Record_No {match['Record_No']}  {label}  {reason}; differs in {', '.join(differs)}")
             else:
                 new_row = dict(record, Load_Status=status, Load_Hash=digest)
                 new_row["Record_No"] = insert(new_row)
                 rows.append(new_row)
                 counts[status] += 1
-                if status == "known":
-                    changed = [k for k, v in record.items()
-                               if canonical(v) and not same_value(v, match.get(k))]
-                    note += "; differs in " + ", ".join(changed)
+                seen.add(digest)
                 print(f"{status:9} Record_No {new_row['Record_No']}  {label}  {note}")
-            seen.add(digest)
             cur.execute("RELEASE SAVEPOINT one_record")
         except db.Error as e:
             cur.execute("ROLLBACK TO SAVEPOINT one_record")

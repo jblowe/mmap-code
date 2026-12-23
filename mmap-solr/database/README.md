@@ -9,6 +9,7 @@ backup first. Run them in this order:
 | `2026-12-22_update_other_tables.sql` | The same site renames in the artifact and bag tables. Run once, after the one above. |
 | `2026-12-22_add_tblSite_form_columns.sql` | Adds columns for the newer QField form fields. Safe to repeat. |
 | `2026-12-23_add_tblSite_load_columns.sql` | Adds `Load_Status` and `Load_Hash` for the tablet loader. Safe to repeat. Then run `../pipeline/sites_for_report_view.sql`. |
+| `2026-12-23_add_tblSite_last_modified.sql` | Fills empty `Last_Modified` from the date recorded, and adds `tblSite_history` and the trigger that stamps hand edits. Safe to repeat. |
 
 ```bash
 psql -v ON_ERROR_STOP=1 -h HOST -p PORT -U USER -d mmap -f SCRIPT.sql
