@@ -24,6 +24,7 @@ s#^.*?/derivatives/##;
 print;print "\t";
 s/Articts/Artifacts/;
 s/General [Vv]/General_v/;
+s/Action-process/Action_process/i;
 s#missing_site_name/#missing_site_name #;
 s#/#\t#g;
 # only do this once per line to insert a tab between data and site name
