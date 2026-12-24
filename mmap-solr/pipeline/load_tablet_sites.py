@@ -45,9 +45,9 @@ SIMILAR_NAME = 0.85
 SIMILAR_WITHIN_METRES = 1000    # a merely similar name further off is another site
 QUALIFIERS = {"upper", "lower", "north", "south", "east", "west", "ii", "iii", "iv"}
 EMPTY = (None, "", 0, "0")  # an unticked box counts as empty
-IGNORED_HEADERS = {"fid", "id", "Record_No", "geom", "X", "Y"}
+IGNORED_HEADERS = {"fid", "id", "Record_No", "SiteID", "geom", "X", "Y"}
 ACCEPTED = (None, "", "new")            # rows a tablet record may replace
-NEVER_CLEARED = ("SiteID", "Initial_Date")
+NEVER_CLEARED = ("Initial_Date",)
 DATE_COLUMNS = ("Site_Date", "Initial_Date", "Last_Modified")
 LAOS_TIME = timezone(timedelta(hours=7))
 

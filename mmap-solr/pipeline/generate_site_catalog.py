@@ -29,7 +29,7 @@ def read_snippet(path: str) -> str:
 
 
 def make_site_anchor(row: dict) -> str:
-    raw = (row.get("siteid_s") or row.get("site_name_s") or "site").strip().lower()
+    raw = (row.get("id") or row.get("site_name_s") or "site").strip().lower()
     raw = re.sub(r"\s+", "-", raw)
     raw = re.sub(r"[^a-z0-9_-]+", "", raw)
     return "site-" + (raw or "site")

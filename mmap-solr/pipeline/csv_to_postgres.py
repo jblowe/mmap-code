@@ -8,7 +8,7 @@ Config CSV format (with header optional):
     table_column,csv_column
 
 Example:
-    "SiteID","SITE_ID"
+    "Site_Name","SITE_NAME"
     "Ethnicity","ethnicity"
     "Photo","photo_url"
 

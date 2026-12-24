@@ -76,7 +76,7 @@ and spaces), the place (within 50 m) and the date recorded all agree. Then:
 
 - if its `Last_Modif` is later than the row's `Last_Modified`, it **replaces**
   the row. Columns present in the file are taken as they are, so clearing a box
-  clears it in the database. `SiteID` and `Initial_Date` are never cleared.
+  clears it in the database. `Initial_Date` is never cleared.
 - otherwise, or with no `Last_Modif`, it is **ignored** (and reported).
 
 A record that matches no row is added, with `Load_Status` set:
