@@ -20,6 +20,7 @@ MAPPING = HERE.parent / "mmap-solr" / "pipeline" / "tablet_to_postgres_columns.c
 NULL_CHOICE = re.compile(r"^\{[0-9A-Fa-f-]{36}\}$")   # QGIS's "no value" entry
 KINDS = {"CheckBox": "checkbox", "TextEdit": "text", "ValueMap": "select",
          "ValueRelation": "multiselect", "DateTime": "date", "ExternalResource": "photo"}
+LABELS = {"Site_Short": "Short ID"}     # where this app's wording differs from QField's
 
 
 def option(element, name):
@@ -62,7 +63,7 @@ def main(folder):
             raise SystemExit(f"form field '{name}' is not in {MAPPING.name}")
         widget = widgets[name]
         kind = KINDS[widget.get("type")]
-        item = {"column": columns[name], "label": labels.get(name) or name, "kind": kind}
+        item = {"column": columns[name], "label": LABELS.get(columns[name]) or labels.get(name) or name, "kind": kind}
         if kind == "text" and option(widget, "IsMultiline") == "true":
             item["kind"] = "textarea"
         if kind == "select":

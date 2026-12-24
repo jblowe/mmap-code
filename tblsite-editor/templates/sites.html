@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <form method="get" class="filters">
-  <input name="q" value="{{ filters.q }}" placeholder="Name, short name or village" aria-label="Search">
+  <input name="q" value="{{ filters.q }}" placeholder="Name, short ID or village" aria-label="Search">
   <select name="district" aria-label="District"><option value="">All districts</option>
     {% for d in districts %}<option {% if d == filters.district %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
   <select name="status" aria-label="Load status"><option value="">Any status</option>
@@ -14,7 +14,7 @@
 <div class="scroll">
 <table id="site-list" data-db="{{ server }}">
   <thead><tr>
-    {% for heading, kind in [("No.", "number"), ("Site name", "text"), ("Short name", "text"), ("Village", "text"),
+    {% for heading, kind in [("No.", "number"), ("Site name", "text"), ("Short ID", "text"), ("Village", "text"),
                              ("District", "text"), ("Recorded", "text"), ("Status", "text")] %}
       <th data-kind="{{ kind }}"><button type="button">{{ heading }}</button></th>
     {% endfor %}

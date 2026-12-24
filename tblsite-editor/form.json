@@ -23,7 +23,7 @@
       },
       {
        "column": "Site_Short",
-       "label": "Site shorthand",
+       "label": "Short ID",
        "kind": "text"
       },
       {
