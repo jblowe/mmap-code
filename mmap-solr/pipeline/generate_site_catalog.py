@@ -192,7 +192,7 @@ label_to_field: Dict[str, str] = {
     "Pictographs:": "pictograph_s",
 
     # --- Recent Disturbance ---
-    "Recent Disturbance": "heading",
+    "Disturbances": "heading",
     "Disturbance:": "recent_disturbance_s",
     "Disturbance Comments:": "distcomm_s",
 
