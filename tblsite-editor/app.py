@@ -158,7 +158,12 @@ def create_app(servers=None):
         return render_template("site.html", form=form, record=record, values=values,
                                originals=originals, version=version, others=others,
                                missing=missing, parse_multi=fields.parse_multi,
-                               previous=previous, following=following, **extra)
+                               previous=previous, following=following, locked=locked(), **extra)
+
+    def locked():
+        """Columns the user cannot change."""
+        return {f["column"] for f in present()
+                if fields.read_only(f, g.info["columns"][f["column"]])}
 
     def stored(record):
         return {f["column"]: fields.to_form(f, record.get(f["column"])) for f in present()}
@@ -166,9 +171,10 @@ def create_app(servers=None):
     def posted():
         """(originals, values, changed columns) from a submitted form."""
         originals, values, changed = {}, {}, []
+        fixed = locked()
         for f in present():
-            if f["kind"] == "date":
-                continue            # dates are set by the system, never edited
+            if f["column"] in fixed:
+                continue
             name = f["column"]
             originals[name], values[name] = fields.submitted(f, request.form)
             if values[name] != originals[name]:
@@ -199,7 +205,7 @@ def create_app(servers=None):
             values = {f["column"]: defaults.get(f["column"], fields.to_form(f, None)) for f in present()}
             return show(None, values, values, "")
         _, values, _ = posted()
-        filled = [f for f in present() if f["kind"] != "date"
+        filled = [f for f in present() if f["column"] in values
                   and (f["kind"] == "checkbox" or values[f["column"]].strip())]
         new, errors = convert(filled, values)
         if "Site_Date" in g.info["columns"]:
@@ -242,7 +248,7 @@ def create_app(servers=None):
                 mine = {f["column"]: values[f["column"]] for f in changed}
                 others = [(f["label"], originals[f["column"]], now[f["column"]])
                           for f in present()
-                          if f["kind"] != "date" and now[f["column"]] != originals[f["column"]]]
+                          if f["column"] in originals and now[f["column"]] != originals[f["column"]]]
                 flash("Not saved: this record was changed after you opened it.", "error")
                 return show(record, dict(now, **mine), now, current, conflict=others)
             except psycopg2.Error as e:

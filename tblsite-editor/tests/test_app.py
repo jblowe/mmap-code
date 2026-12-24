@@ -57,6 +57,15 @@ def test_dates_sort_across_both_formats():
     assert keys == ["2006-04-08T00:00:00", "2017-01-02T14:37:39", "2026-05-01T00:00:00", ""]
 
 
+def test_dates_and_timestamps_are_read_only():
+    text = {"column": "x", "label": "x", "kind": "text"}
+    assert fields.read_only(text, "timestamp without time zone")
+    assert fields.read_only(text, "date")
+    assert fields.read_only({"kind": "date"}, "text")      # Site_Date
+    assert fields.read_only({"kind": "photo"}, "text")
+    assert not fields.read_only(text, "text")
+
+
 DBNAME = os.environ.get("TBLSITE_TEST_DB", "")
 needs_db = pytest.mark.skipif("test" not in DBNAME, reason="set TBLSITE_TEST_DB to a throwaway copy")
 
@@ -181,6 +190,7 @@ def scenario(client, triggers):
     assert "Site_Date" not in data and "orig-Site_Date" not in data
     data["Site_Name"] = "Test <cave> & co"
     data["Site_Date"] = "1999-01-01"        # a forged date must be ignored
+    data["Photo"] = "forged.jpg"
     data["Cave"] = "1"
     data.setlist("Acces", ["Boat", "In village"])
     reply = client.post("/site/new", data=data)
@@ -188,7 +198,8 @@ def scenario(client, triggers):
     n = int(reply.headers["Location"].rsplit("/", 1)[1])
     added = row(n)
     assert added["Cave"] == -1 and added["Rockshelt"] == 0 and added["Acces"] == '{"In village","Boat"}'
-    assert added["Initial_Date"] and added["Last_Modified"]
+    assert added["Initial_Date"] and added["Last_Modified"] and added["Photo"] is None
+    assert "readonly" not in client.get(f"/site/{n}").get_data(as_text=True)
 
     query('UPDATE "tblSite" SET "Last_Modified" = %s WHERE "Record_No" = %s', "2000-01-01", n)
     first = browser_post(client.get(f"/site/{n}").get_data(as_text=True))

@@ -10,6 +10,15 @@ NUMBER_TYPES = {"real", "double precision", "numeric", "integer", "smallint", "b
 INTEGER_TYPES = {"integer", "smallint", "bigint"}
 
 
+def read_only(field, data_type):
+    """Fields set by the system. Neither shown as inputs nor read from a form.
+
+    Decided by the column's type in the database, and by the form definition,
+    because some dates (Site_Date) are stored as text.
+    """
+    return data_type.startswith(("date", "timestamp")) or field["kind"] in ("date", "photo")
+
+
 def walk(items):
     """Every field in the form, in order."""
     for item in items:

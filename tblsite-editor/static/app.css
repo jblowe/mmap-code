@@ -13,7 +13,8 @@ button, .button { cursor: pointer; text-decoration: none; }
 .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .danger { color: #a11; } button.danger { border-color: #a11; }
 label { display: block; font-size: .9rem; }
-input[readonly] { background: #eeeee9; color: #55554f; }
+.fixed { font-size: .9rem; }
+.fixed output { display: block; margin-top: .2rem; padding: .35rem 0; font-size: 1rem; min-height: 1.4em; overflow-wrap: anywhere; }
 label > input:not([type=checkbox]), label > select, label > textarea { display: block; width: 100%; box-sizing: border-box; margin-top: .2rem; font-size: 1rem; }
 label.check { display: flex; gap: .45rem; align-items: baseline; font-size: 1rem; padding: .2rem 0; }
 fieldset { border: 1px solid #ddd; border-radius: 6px; }

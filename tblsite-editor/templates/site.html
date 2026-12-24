@@ -3,8 +3,11 @@
 
 {% macro control(f) %}
   {% set name = f.column %}
-  {% if f.kind == "date" %}
-    <label>{{ f.label }}<input value="{{ iso_date(record.get(name)) if record else today() }}" readonly></label>
+  {% if name in locked %}
+    {% if f.kind == "photo" %}{% set shown = (record.get(name) if record else "") or "" %}
+    {% elif record %}{% set shown = iso_date(record.get(name)) %}
+    {% else %}{% set shown = today() if name == "Site_Date" else "" %}{% endif %}
+    <div class="fixed"><span>{{ f.label }}</span><output>{{ shown }}</output></div>
   {% elif name in values %}
     {% set value = values[name] %}
     <input type="hidden" name="orig-{{ name }}" value="{{ originals[name] }}">
@@ -33,8 +36,6 @@
     {% elif f.kind == "textarea" %}
       {# a browser drops one newline straight after the tag, so add one #}
       <label>{{ f.label }}<textarea name="{{ name }}" rows="4">{{ "\n" }}{{ value }}</textarea></label>
-    {% elif f.kind == "photo" %}
-      <label>{{ f.label }} <span class="muted">(not editable here)</span><input value="{{ value }}" readonly></label>
     {% else %}
       <label>{{ f.label }}<input name="{{ name }}" value="{{ value }}"></label>
     {% endif %}
