@@ -53,7 +53,14 @@
 {% endmacro %}
 
 {% block content %}
-<p><a href="{{ url_for('sites') }}">&larr; All sites</a></p>
+<div class="steps" id="steps" data-db="{{ server }}" data-record="{{ record.Record_No if record else '' }}" data-url="{{ url_for('site', record_no=0) }}">
+  <a id="back" href="{{ url_for('sites') }}">&larr; All sites</a>
+  {% if record %}
+    <span class="push muted" id="position"></span>
+    <a class="button" id="previous" {% if previous %}href="{{ url_for('site', record_no=previous) }}"{% endif %}>&lsaquo; Previous</a>
+    <a class="button" id="next" {% if following %}href="{{ url_for('site', record_no=following) }}"{% endif %}>Next &rsaquo;</a>
+  {% endif %}
+</div>
 <div class="title">
   <h1>{% if record %}{{ record.Site_Name or "(no name)" }} <span class="muted">no. {{ record.Record_No }}</span>{% else %}New site{% endif %}</h1>
   {% if record and record.Load_Status %}<span class="mark">{{ record.Load_Status }}</span>{% endif %}

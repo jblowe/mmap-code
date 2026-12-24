@@ -39,6 +39,30 @@ def to_form(field, value):
     return number_text(value)
 
 
+def date_key(text):
+    """Site_Date as yyyy-mm-dd hh:mm:ss for sorting; '' if it cannot be read.
+
+    Takes year/month/day, and the month/day/year of older records.
+    """
+    text = str(text or "").strip()
+    match = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})(.*)$", text)
+    if match:
+        year, month, day, rest = match.groups()
+    else:
+        match = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(.*)$", text)
+        if not match:
+            return ""
+        month, day, year, rest = match.groups()
+    year = int(year) + (2000 if len(year) == 2 else 0)
+    hour = minute = second = 0
+    time = re.match(r"[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?", rest)
+    if time:
+        hour, minute, second = int(time[1]), int(time[2]), int(time[3] or 0)
+        if time[4]:
+            hour = hour % 12 + (12 if time[4].upper() == "PM" else 0)
+    return f"{year:04}-{int(month):02}-{int(day):02} {hour:02}:{minute:02}:{second:02}"
+
+
 def parse_multi(text):
     """'{"In village","Boat"}' -> ['In village', 'Boat']. Older plain text is one value."""
     if not text:

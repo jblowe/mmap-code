@@ -53,6 +53,9 @@ def create_app(servers=None):
         entry["seen"] = time.time()
         return entry
 
+    def entry_creds():
+        return logins[session["login"]]["creds"]
+
     def signed_in(view):
         @wraps(view)
         def wrapper(*args, **kwargs):
@@ -129,15 +132,12 @@ def create_app(servers=None):
     @app.get("/")
     @signed_in
     def sites(creds):
-        filters = {k: request.args.get(k, "").strip() for k in ("q", "province", "district", "status")}
-        page = max(1, request.args.get("page", 1, type=int))
+        filters = {k: request.args.get(k, "").strip() for k in ("q", "district", "status")}
         with db.transaction(creds) as cur:
-            rows, total = db.list_sites(cur, g.info, page=page, **filters)
-            provinces = db.distinct(cur, g.info, "province")
+            rows = db.list_sites(cur, g.info, **filters)
             districts = db.distinct(cur, g.info, "district")
-        return render_template("sites.html", rows=rows, total=total, page=page, filters=filters,
-                               pages=max(1, -(-total // db.PAGE_SIZE)),
-                               provinces=provinces, districts=districts)
+        return render_template("sites.html", rows=rows, filters=filters, date_key=fields.date_key,
+                               districts=districts)
 
     def present():
         return [f for f in all_fields if f["column"] in g.info["columns"]]
@@ -147,9 +147,14 @@ def create_app(servers=None):
         on_form = {f["column"] for f in all_fields}
         others = [(k, v) for k, v in (record or {}).items() if k not in on_form]
         missing = sorted(on_form - set(g.info["columns"]))
+        previous = following = None
+        if record:
+            with db.transaction(entry_creds()) as cur:
+                previous, following = db.neighbours(cur, g.info, record["Record_No"])
         return render_template("site.html", form=form, record=record, values=values,
                                originals=originals, version=version, others=others,
-                               missing=missing, parse_multi=fields.parse_multi, **extra)
+                               missing=missing, parse_multi=fields.parse_multi,
+                               previous=previous, following=following, **extra)
 
     def stored(record):
         return {f["column"]: fields.to_form(f, record.get(f["column"])) for f in present()}

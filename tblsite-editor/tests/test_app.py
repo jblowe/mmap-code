@@ -47,6 +47,11 @@ def test_numbers_and_dates_are_checked():
         fields.to_db(DATE, "2026/13/01", "text")
 
 
+def test_dates_sort_across_both_formats():
+    keys = [fields.date_key(d) for d in ("4/8/2006", "1/2/17 2:37:39 PM", "2026/05/01", "soon")]
+    assert keys == ["2006-04-08 00:00:00", "2017-01-02 14:37:39", "2026-05-01 00:00:00", ""]
+
+
 DBNAME = os.environ.get("TBLSITE_TEST_DB", "")
 needs_db = pytest.mark.skipif("test" not in DBNAME, reason="set TBLSITE_TEST_DB to a throwaway copy")
 
@@ -135,6 +140,17 @@ def test_saving_untouched_records_changes_nothing(client):
         if "Nothing had changed." not in reply.get_data(as_text=True) or row(n) != before:
             changed.append(n)
     assert changed == []
+
+
+@needs_db
+def test_list_shows_every_site_and_records_step_by_name(client):
+    ids = [r["Record_No"] for r in query('SELECT "Record_No" FROM "tblSite" '
+                                         'ORDER BY lower("Site_Name"), "Record_No"')]
+    page = client.get("/").get_data(as_text=True)
+    assert page.count("data-record=") == len(ids) and "<th>Province" not in page
+    middle = client.get(f"/site/{ids[1]}").get_data(as_text=True)
+    assert f'id="previous" href="/site/{ids[0]}"' in middle and f'id="next" href="/site/{ids[2]}"' in middle
+    assert 'id="previous" href' not in client.get(f"/site/{ids[0]}").get_data(as_text=True)
 
 
 @needs_db

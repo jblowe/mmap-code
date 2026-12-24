@@ -12,7 +12,6 @@ HISTORY = sql.Identifier("tblSite_history")
 KEY = "Record_No"
 MARKS = ("new", "duplicate")            # what the Accept button clears
 LAOS_NOW = "date_trunc('second', now() AT TIME ZONE 'Asia/Vientiane')"
-PAGE_SIZE = 50
 
 
 class Conflict(Exception):
@@ -59,9 +58,10 @@ def describe(cur):
     }
 
 
-def list_sites(cur, info, q="", province="", district="", status="", page=1):
+def list_sites(cur, info, q="", district="", status=""):
+    """Every matching site: the page sorts them itself."""
     columns = info["columns"]
-    shown = [c for c in (KEY, "Site_Name", "Site_Short", "Vill_Name", "district", "province",
+    shown = [c for c in (KEY, "Site_Name", "Site_Short", "Vill_Name", "district",
                          "Site_Date", "Load_Status") if c in columns]
     where, args = [], []
     if q:
@@ -70,10 +70,9 @@ def list_sites(cur, info, q="", province="", district="", status="", page=1):
             sql.SQL("{} ILIKE %s").format(sql.Identifier(c)) for c in searched)))
         pattern = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         args += [pattern] * len(searched)
-    for column, value in (("province", province), ("district", district)):
-        if value and column in columns:
-            where.append(sql.SQL("{} = %s").format(sql.Identifier(column)))
-            args.append(value)
+    if district and "district" in columns:
+        where.append(sql.SQL('"district" = %s'))
+        args.append(district)
     if status and "Load_Status" in columns:
         if status == "accepted":
             where.append(sql.SQL('coalesce("Load_Status", \'\') = \'\''))
@@ -81,13 +80,25 @@ def list_sites(cur, info, q="", province="", district="", status="", page=1):
             where.append(sql.SQL('"Load_Status" = %s'))
             args.append(status)
     clause = sql.SQL("WHERE ") + sql.SQL(" AND ").join(where) if where else sql.SQL("")
-    cur.execute(sql.SQL("SELECT count(*) AS n FROM {} {}").format(TABLE, clause), args)
-    total = cur.fetchone()["n"]
-    order = sql.Identifier("Site_Name" if "Site_Name" in columns else KEY)
-    cur.execute(sql.SQL("SELECT {} FROM {} {} ORDER BY lower({}::text), {} LIMIT %s OFFSET %s").format(
-        sql.SQL(", ").join(map(sql.Identifier, shown)), TABLE, clause, order, sql.Identifier(KEY)),
-        args + [PAGE_SIZE, (page - 1) * PAGE_SIZE])
-    return cur.fetchall(), total
+    cur.execute(sql.SQL("SELECT {} FROM {} {} ORDER BY {}").format(
+        sql.SQL(", ").join(map(sql.Identifier, shown)), TABLE, clause, by_name(info)), args)
+    return cur.fetchall()
+
+
+def by_name(info):
+    name = sql.Identifier("Site_Name" if "Site_Name" in info["columns"] else KEY)
+    return sql.SQL("lower({}::text), {}").format(name, sql.Identifier(KEY))
+
+
+def neighbours(cur, info, record_no):
+    """The records before and after this one, by site name."""
+    cur.execute(sql.SQL("SELECT {} AS n FROM {} ORDER BY {}").format(
+        sql.Identifier(KEY), TABLE, by_name(info)))
+    numbers = [r["n"] for r in cur.fetchall()]
+    if record_no not in numbers:
+        return None, None
+    i = numbers.index(record_no)
+    return (numbers[i - 1] if i else None), (numbers[i + 1] if i + 1 < len(numbers) else None)
 
 
 def distinct(cur, info, column):
