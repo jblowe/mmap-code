@@ -17,7 +17,9 @@ Last_Modif never replaces anything.
 A record matching no row is inserted, with "Load_Status" set to one of:
 
   new        no match found
-  duplicate  looks like an existing site: similar name, or very close by
+  duplicate  looks like an existing site: same name, a similar name within
+             1 km, or very close by. Names that differ only in a final number,
+             letter or Upper/Lower/North... are taken to be neighbouring sites.
   invalid    no name, or coordinates missing or outside Laos and Thailand
 
 To reject a loaded row, leave it marked rather than deleting it, or it comes
@@ -40,6 +42,8 @@ LAT_RANGE = (5.5, 22.6)     # Laos and Thailand
 LON_RANGE = (97.3, 107.7)
 NEARBY_METRES = 50
 SIMILAR_NAME = 0.85
+SIMILAR_WITHIN_METRES = 1000    # a merely similar name further off is another site
+QUALIFIERS = {"upper", "lower", "north", "south", "east", "west", "ii", "iii", "iv"}
 EMPTY = (None, "", 0, "0")  # an unticked box counts as empty
 IGNORED_HEADERS = {"fid", "id", "Record_No", "geom", "X", "Y"}
 ACCEPTED = (None, "", "new")            # rows a tablet record may replace
@@ -79,6 +83,22 @@ def similar(a, b):
     if [c for c in a if c.isdigit()] != [c for c in b if c.isdigit()]:
         return False
     return difflib.SequenceMatcher(None, a, b).ratio() >= SIMILAR_NAME
+
+
+def split_qualifier(name):
+    """'Tham Viet B' -> (['tham', 'viet'], ['b'])."""
+    words = re.findall(r"\d+|[^\W\d_]+", (name or "").lower())
+    end = len(words)
+    while end > 1 and (words[end - 1].isdigit() or len(words[end - 1]) == 1
+                       or words[end - 1] in QUALIFIERS):
+        end -= 1
+    return words[:end], words[end:]
+
+
+def siblings(a, b):
+    """Names told apart on purpose: A and B, 1 and 2, Upper and Lower."""
+    (base_a, q_a), (base_b, q_b) = split_qualifier(a), split_qualifier(b)
+    return "".join(base_a) == "".join(base_b) and q_a != q_b
 
 
 def coordinates(record):
@@ -174,19 +194,27 @@ def classify(record, rows):
         return "invalid", None, "coordinates outside Laos and Thailand"
 
     scored = []
+    neighbour = ""
     for row in rows:
         if row.get("Load_Status") == "invalid":
             continue
         other = plain_name(row.get("Site_Name"))
         distance = metres(here, coordinates(row))
         same_name = name == other
-        if same_name or similar(name, other) or distance <= NEARBY_METRES:
+        if not same_name and siblings(record.get("Site_Name"), row.get("Site_Name")):
+            if distance <= NEARBY_METRES:
+                neighbour = (f"{distance:.0f} m from Record_No {row['Record_No']} "
+                             f"'{row.get('Site_Name')}', taken to be a separate site")
+            continue
+        close_name = similar(name, other) and (distance <= SIMILAR_WITHIN_METRES
+                                               or math.isinf(distance))
+        if same_name or close_name or distance <= NEARBY_METRES:
             is_same = (same_name and distance <= NEARBY_METRES
                        and row.get("Load_Status") in ACCEPTED
                        and day_of(record.get("Site_Date")) == day_of(row.get("Site_Date")))
             scored.append((not is_same, not same_name, distance, row))
     if not scored:
-        return "new", None, ""
+        return "new", None, neighbour
     scored.sort(key=lambda s: s[:3])
     differs, _, distance, row = scored[0]
     where = "no coordinates" if math.isinf(distance) else f"{distance:.0f} m away"

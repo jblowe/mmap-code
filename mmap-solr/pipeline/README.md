@@ -71,8 +71,12 @@ A record that matches no row is added, with `Load_Status` set:
 | Status | Meaning |
 |---|---|
 | `new` | No match found. Shown in the Site Catalog and search. |
-| `duplicate` | Similar name, within 50 m, or same site on another date. Hidden. |
+| `duplicate` | Same name, similar name within 1 km, within 50 m, or same site on another date. Hidden. |
 | `invalid` | No name, or no coordinates in Laos or Thailand. Hidden. |
+
+Names that differ only in a final number, letter or Upper/Lower/North/South/
+East/West ("Tham Viet A" and "Tham Viet B") are taken to be separate sites,
+however close; the run says so when they are within 50 m.
 
 To accept a row, empty its status. To reject one, **leave it marked; do not
 delete it**, or it is loaded again on the next run.
