@@ -71,6 +71,9 @@ def create_app(servers=None):
                 return render_template("error.html", message=str(e).strip()), 500
         return wrapper
 
+    def today():
+        return datetime.now(LAOS_TIME).date().isoformat()
+
     @app.before_request
     def check_csrf():
         if request.method == "POST":
@@ -83,7 +86,8 @@ def create_app(servers=None):
         if "csrf" not in session:
             session["csrf"] = secrets.token_hex(16)
         return {"csrf": session["csrf"], "info": g.get("info"), "server": g.get("server"),
-                "user": g.get("user"), "number_text": fields.number_text}
+                "user": g.get("user"), "number_text": fields.number_text,
+                "iso_date": fields.iso_date, "today": today}
 
     @app.after_request
     def headers(response):
@@ -163,6 +167,8 @@ def create_app(servers=None):
         """(originals, values, changed columns) from a submitted form."""
         originals, values, changed = {}, {}, []
         for f in present():
+            if f["kind"] == "date":
+                continue            # dates are set by the system, never edited
             name = f["column"]
             originals[name], values[name] = fields.submitted(f, request.form)
             if values[name] != originals[name]:
@@ -189,13 +195,15 @@ def create_app(servers=None):
     @signed_in
     def new_site(creds):
         if request.method == "GET":
-            today = datetime.now(LAOS_TIME).strftime("%Y/%m/%d")
-            defaults = dict(NEW_DEFAULTS, Site_Date=today)
+            defaults = dict(NEW_DEFAULTS, Site_Date=today())
             values = {f["column"]: defaults.get(f["column"], fields.to_form(f, None)) for f in present()}
             return show(None, values, values, "")
         _, values, _ = posted()
-        filled = [f for f in present() if f["kind"] == "checkbox" or values[f["column"]].strip()]
+        filled = [f for f in present() if f["kind"] != "date"
+                  and (f["kind"] == "checkbox" or values[f["column"]].strip())]
         new, errors = convert(filled, values)
+        if "Site_Date" in g.info["columns"]:
+            new["Site_Date"] = today()
         if not str(new.get("Site_Name") or "").strip():
             errors.append("Site name is required.")
         if not errors:
@@ -233,7 +241,8 @@ def create_app(servers=None):
                 now = stored(record)
                 mine = {f["column"]: values[f["column"]] for f in changed}
                 others = [(f["label"], originals[f["column"]], now[f["column"]])
-                          for f in present() if now[f["column"]] != originals[f["column"]]]
+                          for f in present()
+                          if f["kind"] != "date" and now[f["column"]] != originals[f["column"]]]
                 flash("Not saved: this record was changed after you opened it.", "error")
                 return show(record, dict(now, **mine), now, current, conflict=others)
             except psycopg2.Error as e:

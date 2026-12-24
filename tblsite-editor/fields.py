@@ -4,7 +4,7 @@ from __future__ import annotations
 import csv
 import math
 import re
-from datetime import date
+from datetime import datetime
 
 NUMBER_TYPES = {"real", "double precision", "numeric", "integer", "smallint", "bigint"}
 INTEGER_TYPES = {"integer", "smallint", "bigint"}
@@ -39,8 +39,8 @@ def to_form(field, value):
     return number_text(value)
 
 
-def date_key(text):
-    """Site_Date as yyyy-mm-dd hh:mm:ss for sorting; '' if it cannot be read.
+def read_date(text):
+    """(datetime, has a time) from stored text, or None if it cannot be read.
 
     Takes year/month/day, and the month/day/year of older records.
     """
@@ -51,7 +51,7 @@ def date_key(text):
     else:
         match = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(.*)$", text)
         if not match:
-            return ""
+            return None
         month, day, year, rest = match.groups()
     year = int(year) + (2000 if len(year) == 2 else 0)
     hour = minute = second = 0
@@ -60,7 +60,30 @@ def date_key(text):
         hour, minute, second = int(time[1]), int(time[2]), int(time[3] or 0)
         if time[4]:
             hour = hour % 12 + (12 if time[4].upper() == "PM" else 0)
-    return f"{year:04}-{int(month):02}-{int(day):02} {hour:02}:{minute:02}:{second:02}"
+    try:
+        return datetime(year, int(month), int(day), hour, minute, second), bool(time)
+    except ValueError:
+        return None
+
+
+def iso_date(value):
+    """ISO-8601 for display. A date without a time stays without one;
+    text that cannot be read is shown as it is."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="seconds")
+    found = read_date(value)
+    if not found:
+        return str(value)
+    when, timed = found
+    return when.isoformat(timespec="seconds") if timed else when.date().isoformat()
+
+
+def date_key(value):
+    """For sorting; '' if the date cannot be read."""
+    found = read_date(value)
+    return found[0].isoformat() if found else ""
 
 
 def parse_multi(text):
@@ -130,15 +153,4 @@ def to_db(field, text, data_type):
                 raise ValueError(f"{field['label']}: must be a whole number")
             return int(number)
         return number
-    if field["kind"] == "date":
-        match = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$", text) or \
-            re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", text)
-        if not match:
-            raise ValueError(f"{field['label']}: use yyyy/mm/dd")
-        a, b, c = (int(x) for x in match.groups())
-        year, month, day = (a, b, c) if len(match.group(1)) == 4 else (c, a, b)
-        try:
-            date(year, month, day)
-        except ValueError:
-            raise ValueError(f"{field['label']}: '{text}' is not a date")
     return text

@@ -19,7 +19,6 @@ import fields  # noqa: E402
 BOX = {"column": "Cave", "label": "Cave", "kind": "checkbox"}
 ACCESS = {"column": "Acces", "label": "Accessibility", "kind": "multiselect",
           "choices": [["In village", "In village"], ["Boat", "Boat"]]}
-DATE = {"column": "Site_Date", "label": "Date", "kind": "date"}
 
 
 def test_checkbox_is_minus_one():
@@ -37,19 +36,25 @@ def test_multiselect_round_trip_and_older_values():
     assert fields.submitted(ACCESS, form) == ("by road", "by road")
 
 
-def test_numbers_and_dates_are_checked():
+def test_numbers_are_checked():
     number = {"column": "DimenA", "label": "A", "kind": "text"}
     assert fields.to_db(number, "2.5", "real") == 2.5
     with pytest.raises(ValueError):
         fields.to_db(number, "about 3", "real")
-    assert fields.to_db(DATE, "5/1/2026", "text") == "5/1/2026"
-    with pytest.raises(ValueError):
-        fields.to_db(DATE, "2026/13/01", "text")
+
+
+def test_dates_show_as_iso_8601():
+    assert fields.iso_date("12/30/2019") == "2019-12-30"
+    assert fields.iso_date("1/2/17 2:37:39 PM") == "2017-01-02T14:37:39"
+    assert fields.iso_date("3/20/2005 12:48:00 AM") == "2005-03-20T00:48:00"
+    assert fields.iso_date("2026/05/01") == "2026-05-01"
+    assert fields.iso_date("about May") == "about May"
+    assert fields.iso_date(None) == ""
 
 
 def test_dates_sort_across_both_formats():
     keys = [fields.date_key(d) for d in ("4/8/2006", "1/2/17 2:37:39 PM", "2026/05/01", "soon")]
-    assert keys == ["2006-04-08 00:00:00", "2017-01-02 14:37:39", "2026-05-01 00:00:00", ""]
+    assert keys == ["2006-04-08T00:00:00", "2017-01-02T14:37:39", "2026-05-01T00:00:00", ""]
 
 
 DBNAME = os.environ.get("TBLSITE_TEST_DB", "")
@@ -173,7 +178,9 @@ def test_works_without_triggers(client):
 def scenario(client, triggers):
     token = re.search(r'name="csrf" value="(\w+)"', client.get("/site/new").get_data(as_text=True)).group(1)
     data = browser_post(client.get("/site/new").get_data(as_text=True))
+    assert "Site_Date" not in data and "orig-Site_Date" not in data
     data["Site_Name"] = "Test <cave> & co"
+    data["Site_Date"] = "1999-01-01"        # a forged date must be ignored
     data["Cave"] = "1"
     data.setlist("Acces", ["Boat", "In village"])
     reply = client.post("/site/new", data=data)
@@ -187,6 +194,7 @@ def scenario(client, triggers):
     first = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
     second = first.copy()
     first["Vill_Name"] = "Ban One"
+    first["Site_Date"] = "1999-01-01"
     assert client.post(f"/site/{n}", data=first).status_code == 302
     second["Site_Short"] = "short"
     reply = client.post(f"/site/{n}", data=second).get_data(as_text=True)
@@ -196,6 +204,7 @@ def scenario(client, triggers):
     assert (row(n)["Site_Short"], row(n)["Vill_Name"]) == ("short", "Ban One")
 
     assert not row(n)["Last_Modified"].startswith("2000")
+    assert row(n)["Site_Date"] == added["Site_Date"] != "1999-01-01"
     history = client.get(f"/site/{n}/history").get_data(as_text=True)
     assert ("Ban One" in history) == triggers
 

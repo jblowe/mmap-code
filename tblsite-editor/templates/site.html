@@ -3,7 +3,9 @@
 
 {% macro control(f) %}
   {% set name = f.column %}
-  {% if name in values %}
+  {% if f.kind == "date" %}
+    <label>{{ f.label }}<input value="{{ iso_date(record.get(name)) if record else today() }}" readonly></label>
+  {% elif name in values %}
     {% set value = values[name] %}
     <input type="hidden" name="orig-{{ name }}" value="{{ originals[name] }}">
     {% if f.kind == "checkbox" %}
@@ -34,7 +36,7 @@
     {% elif f.kind == "photo" %}
       <label>{{ f.label }} <span class="muted">(not editable here)</span><input value="{{ value }}" readonly></label>
     {% else %}
-      <label>{{ f.label }}<input name="{{ name }}" value="{{ value }}" {% if f.kind == "date" %}placeholder="yyyy/mm/dd"{% endif %}></label>
+      <label>{{ f.label }}<input name="{{ name }}" value="{{ value }}"></label>
     {% endif %}
   {% endif %}
 {% endmacro %}
@@ -94,7 +96,7 @@
   {% endfor %}
   {% if others %}
     <section class="panel" data-panel="{{ form.tabs | length }}"><h2>Other columns</h2>
-      <table><tbody>{% for name, value in others %}<tr><th>{{ name }}</th><td>{{ "" if value is none else number_text(value) }}</td></tr>{% endfor %}</tbody></table>
+      <table><tbody>{% for name, value in others %}<tr><th>{{ name }}</th><td>{{ iso_date(value) if name in ["Site_Date", "Initial_Date", "Last_Modified"] else ("" if value is none else number_text(value)) }}</td></tr>{% endfor %}</tbody></table>
     </section>
   {% endif %}
     <div class="savebar"><button class="primary">{{ "Save" if record else "Add site" }}</button>

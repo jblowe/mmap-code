@@ -25,7 +25,7 @@
       <td>{{ r.Record_No }}</td>
       <td><a href="{{ url_for('site', record_no=r.Record_No) }}">{{ r.Site_Name or "(no name)" }}</a></td>
       <td>{{ r.Site_Short or "" }}</td><td>{{ r.Vill_Name or "" }}</td><td>{{ r.district or "" }}</td>
-      <td data-sort="{{ date_key(r.Site_Date) }}">{{ r.Site_Date or "" }}</td>
+      <td data-sort="{{ date_key(r.Site_Date) }}">{{ iso_date(r.Site_Date) }}</td>
       <td>{% if r.Load_Status %}<span class="mark">{{ r.Load_Status }}</span>{% endif %}</td>
     </tr>
   {% else %}<tr><td colspan="7" class="muted">No sites found.</td></tr>{% endfor %}
