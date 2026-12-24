@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<form method="get" class="filters">
+  <input name="q" value="{{ filters.q }}" placeholder="Name, short name or village" aria-label="Search">
+  <select name="province" aria-label="Province"><option value="">All provinces</option>
+    {% for p in provinces %}<option {% if p == filters.province %}selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+  <select name="district" aria-label="District"><option value="">All districts</option>
+    {% for d in districts %}<option {% if d == filters.district %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+  <select name="status" aria-label="Load status"><option value="">Any status</option>
+    {% for s in ["new", "duplicate", "invalid", "accepted"] %}<option {% if s == filters.status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  <button>Search</button>
+  <a href="{{ url_for('sites') }}">Clear</a>
+  <a class="button primary push" href="{{ url_for('new_site') }}">Add site</a>
+</form>
+<p class="muted">{{ total }} site(s){% if pages > 1 %}, page {{ page }} of {{ pages }}{% endif %}</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>No.</th><th>Site name</th><th>Short name</th><th>Village</th><th>District</th><th>Province</th><th>Recorded</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.Record_No }}</td>
+      <td><a href="{{ url_for('site', record_no=r.Record_No) }}">{{ r.Site_Name or "(no name)" }}</a></td>
+      <td>{{ r.Site_Short or "" }}</td><td>{{ r.Vill_Name or "" }}</td><td>{{ r.district or "" }}</td>
+      <td>{{ r.province or "" }}</td><td>{{ r.Site_Date or "" }}</td>
+      <td>{% if r.Load_Status %}<span class="mark">{{ r.Load_Status }}</span>{% endif %}</td>
+    </tr>
+  {% else %}<tr><td colspan="8" class="muted">No sites found.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="pager">
+  {% if page > 1 %}<a href="{{ url_for('sites', page=page-1, **filters) }}">Previous</a>{% endif %}
+  {% if page < pages %}<a href="{{ url_for('sites', page=page+1, **filters) }}">Next</a>{% endif %}
+</p>
+{% endblock %}

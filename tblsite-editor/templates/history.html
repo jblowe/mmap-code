@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('site', record_no=record.Record_No) }}">&larr; {{ record.Site_Name or "(no name)" }}</a></p>
+<h1>History of record {{ record.Record_No }}</h1>
+{% for e in entries %}
+  <h3>{{ e.at.strftime("%Y-%m-%d %H:%M %Z") }}{% if e.by %} by {{ e.by }}{% endif %}</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+      {% for column, before, after in e.changes %}
+        <tr><td>{{ labels.get(column, column) }}</td><td>{{ "" if before is none else before }}</td><td>{{ "" if after is none else after }}</td></tr>
+      {% else %}<tr><td colspan="3" class="muted">No field values differ.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+{% else %}<p class="muted">No earlier versions.</p>{% endfor %}
+{% endblock %}

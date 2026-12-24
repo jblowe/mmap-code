@@ -1,0 +1,1226 @@
+{
+ "source": "mmap-v2.2.1.qgs",
+ "tabs": [
+  {
+   "kind": "group",
+   "label": "Site info",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "Site_Name",
+       "label": "Site name",
+       "kind": "text"
+      },
+      {
+       "column": "Revisits",
+       "label": "Revisit?",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Site_Short",
+       "label": "Site shorthand",
+       "kind": "text"
+      },
+      {
+       "column": "alternative",
+       "label": "Alternative site name",
+       "kind": "text"
+      },
+      {
+       "column": "Site_Date",
+       "label": "Date recorded",
+       "kind": "date"
+      },
+      {
+       "column": "Entered_By",
+       "label": "Recorded by",
+       "kind": "text"
+      }
+     ]
+    },
+    {
+     "column": "Env_Contxt",
+     "label": "River proximity",
+     "kind": "select",
+     "choices": [
+      [
+       "Near perennial river",
+       "Near perennial river"
+      ],
+      [
+       "In uplands greater than 0.5km from perennial river",
+       "In uplands greater than 0.5km from perennial river"
+      ],
+      [
+       "Near seasonal river",
+       "Near seasonal river"
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 2,
+     "items": [
+      {
+       "column": "NrPrimRv",
+       "label": "Nearest primary river",
+       "kind": "select",
+       "choices": [
+        [
+         "Dong",
+         "Dong"
+        ],
+        [
+         "Khan",
+         "Khan"
+        ],
+        [
+         "Mekong",
+         "Mekong"
+        ],
+        [
+         "Ngum",
+         "Ngum"
+        ],
+        [
+         "Ou",
+         "Ou"
+        ],
+        [
+         "Pa",
+         "Pa"
+        ],
+        [
+         "Seuang",
+         "Seuang"
+        ],
+        [
+         "Huay Suan",
+         "Huay Suan"
+        ]
+       ]
+      },
+      {
+       "column": "NrSecRv",
+       "label": "Nearest secondary river",
+       "kind": "text"
+      }
+     ]
+    },
+    {
+     "column": "River_Team",
+     "label": "Survey team members",
+     "kind": "text"
+    },
+    {
+     "column": "SiteDesc",
+     "label": "Site description",
+     "kind": "textarea"
+    },
+    {
+     "kind": "group",
+     "label": "Measurements",
+     "columns": 2,
+     "items": [
+      {
+       "column": "DimenA",
+       "label": "Dimension A",
+       "kind": "text"
+      },
+      {
+       "column": "DimenB",
+       "label": "Dimension B",
+       "kind": "text"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Visit 1",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "Vill_Name",
+       "label": "Village name",
+       "kind": "text"
+      },
+      {
+       "column": "Ethnicity",
+       "label": "Ethnicity",
+       "kind": "text"
+      },
+      {
+       "column": "Time_Spent",
+       "label": "Time spent at site (hours)",
+       "kind": "text"
+      }
+     ]
+    },
+    {
+     "column": "Acces",
+     "label": "Accessibility",
+     "kind": "multiselect",
+     "choices": [
+      [
+       "In village",
+       "In village"
+      ],
+      [
+       "On road/river",
+       "On road/river"
+      ],
+      [
+       "<hour walk from accessible location",
+       "Less than 1 hour walk from accessible location"
+      ],
+      [
+       "Half-day easy walk",
+       "Half-day easy walk"
+      ],
+      [
+       "All-day trip from nearest transportation",
+       "All-day trip from nearest transportation"
+      ],
+      [
+       "Hard climb > 1 hour",
+       "Hard climb > 1 hour"
+      ],
+      [
+       "Tractor",
+       "Tractor"
+      ],
+      [
+       "Boat",
+       "Boat"
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 2,
+     "items": [
+      {
+       "column": "EstDepth",
+       "label": "Estimated depth of cultural deposit",
+       "kind": "select",
+       "choices": [
+        [
+         "1-50cm",
+         "1-50 cm"
+        ],
+        [
+         "50-100cm",
+         "50-100 cm"
+        ],
+        [
+         "100-200cm",
+         "100-200 cm"
+        ],
+        [
+         "over 200cm",
+         "Over 200 cm"
+        ]
+       ]
+      },
+      {
+       "column": "Exc_Pri",
+       "label": "Excavation priority",
+       "kind": "select",
+       "choices": [
+        [
+         "none",
+         "None"
+        ],
+        [
+         "low",
+         "Low"
+        ],
+        [
+         "medium",
+         "Medium"
+        ],
+        [
+         "high",
+         "High"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "column": "Visit_Comm",
+     "label": "Visit comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Visit 2",
+   "columns": 1,
+   "items": [
+    {
+     "column": "country",
+     "label": "Country",
+     "kind": "select",
+     "choices": [
+      [
+       "Lao PDR",
+       "Lao PDR"
+      ],
+      [
+       "Thailand",
+       "Thailand"
+      ]
+     ]
+    },
+    {
+     "column": "province",
+     "label": "Province",
+     "kind": "select",
+     "choices": [
+      [
+       "Luang Prabang",
+       "Luang Prabang"
+      ],
+      [
+       "Udon Thani",
+       "Udon Thani"
+      ],
+      [
+       "Khon Kaen",
+       "Khon Kaen"
+      ],
+      [
+       "Khammouane",
+       "Khammouane"
+      ]
+     ]
+    },
+    {
+     "column": "district",
+     "label": "District",
+     "kind": "select",
+     "choices": [
+      [
+       "Luang Prabang",
+       "Luang Prabang"
+      ],
+      [
+       "Xiengngeun",
+       "Xiengngeun"
+      ],
+      [
+       "Nane",
+       "Nane"
+      ],
+      [
+       "Pak Ou",
+       "Pak Ou"
+      ],
+      [
+       "Nam Bak",
+       "Nam Bak"
+      ],
+      [
+       "Ngoy",
+       "Ngoy"
+      ],
+      [
+       "Pak Seng",
+       "Pak Seng"
+      ],
+      [
+       "Phonxay",
+       "Phonxay"
+      ],
+      [
+       "Chomphet",
+       "Chomphet"
+      ],
+      [
+       "Viengkham",
+       "Viengkham"
+      ],
+      [
+       "Phoukhoune",
+       "Phoukhoune"
+      ],
+      [
+       "Phonthong",
+       "Phonthong"
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "Location",
+     "columns": 2,
+     "items": [
+      {
+       "column": "Point_X",
+       "label": "Longitude",
+       "kind": "text"
+      },
+      {
+       "column": "Point_Y",
+       "label": "Latitude",
+       "kind": "text"
+      }
+     ]
+    },
+    {
+     "column": "Site_Comm",
+     "label": "Site comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Site type/activity",
+   "columns": 3,
+   "items": [
+    {
+     "column": "Cave",
+     "label": "Cave",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Rockshelt",
+     "label": "Rockshelter",
+     "kind": "checkbox"
+    },
+    {
+     "column": "OpenAir",
+     "label": "Open air",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Hist_Vill",
+     "label": "Historic village",
+     "kind": "checkbox"
+    },
+    {
+     "column": "AbandHabit",
+     "label": "Built and abandoned",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Hist_Rel",
+     "label": "Historic Buddhist",
+     "kind": "checkbox"
+    },
+    {
+     "column": "BuddStruct",
+     "label": "Buddhist structures",
+     "kind": "checkbox"
+    },
+    {
+     "column": "NonBuddh",
+     "label": "Religious, non-Buddhist",
+     "kind": "checkbox"
+    },
+    {
+     "column": "CurrHabit",
+     "label": "Currently inhabited",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Jar_Site",
+     "label": "Jar site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Megalith",
+     "label": "Other megalithic",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Quarry",
+     "label": "Quarry site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "RivCobSite",
+     "label": "River cobble site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Surf_Scat",
+     "label": "Surface scatter",
+     "kind": "checkbox"
+    },
+    {
+     "column": "kiln_site",
+     "label": "Kiln site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "MetalWork",
+     "label": "Metal working site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Rock_Art",
+     "label": "Rock art",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Dubious",
+     "label": "Dubious site",
+     "kind": "checkbox"
+    },
+    {
+     "column": "LogCoffTyp",
+     "label": "Log coffin",
+     "kind": "checkbox"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Other conditions",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "Caves",
+     "columns": 1,
+     "items": [
+      {
+       "kind": "group",
+       "label": "",
+       "columns": 3,
+       "items": [
+        {
+         "column": "Speleo",
+         "label": "Speleothems",
+         "kind": "checkbox"
+        },
+        {
+         "column": "Mean_Gall",
+         "label": "Meandering galleries",
+         "kind": "checkbox"
+        },
+        {
+         "column": "Platform",
+         "label": "Platform",
+         "kind": "checkbox"
+        },
+        {
+         "column": "CvMthHt",
+         "label": "Cave mouth height",
+         "kind": "text"
+        },
+        {
+         "column": "CvMthWd",
+         "label": "Cave mouth width",
+         "kind": "text"
+        },
+        {
+         "column": "CvMthDir",
+         "label": "Cave mouth direction",
+         "kind": "select",
+         "choices": [
+          [
+           "N",
+           "N"
+          ],
+          [
+           "NE",
+           "NE"
+          ],
+          [
+           "E",
+           "E"
+          ],
+          [
+           "SE",
+           "SE"
+          ],
+          [
+           "S",
+           "S"
+          ],
+          [
+           "SW",
+           "SW"
+          ],
+          [
+           "W",
+           "W"
+          ],
+          [
+           "NW",
+           "NW"
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "column": "CvHtTerr",
+       "label": "Cave height above terrace (m)",
+       "kind": "text"
+      },
+      {
+       "column": "Cave_Fl",
+       "label": "Cave floor",
+       "kind": "select",
+       "choices": [
+        [
+         "Large rockfalls (>20cm in diameter)",
+         "Large rockfalls (>20cm in diameter)"
+        ],
+        [
+         "Medium rockfalls (5-19cm)",
+         "Medium rockfalls (5-19cm)"
+        ],
+        [
+         "Fine rockfalls (<5cm)",
+         "Fine rockfalls (<5cm)"
+        ],
+        [
+         "fine sediment",
+         "Fine sediment"
+        ],
+        [
+         "eroded bedrock",
+         "Eroded bedrock"
+        ]
+       ]
+      },
+      {
+       "kind": "group",
+       "label": "",
+       "columns": 2,
+       "items": [
+        {
+         "column": "CaveMoist",
+         "label": "Cave moisture",
+         "kind": "select",
+         "choices": [
+          [
+           "Stream or standing water",
+           "Stream or standing water"
+          ],
+          [
+           "damp",
+           "Damp"
+          ],
+          [
+           "dry",
+           "Dry"
+          ]
+         ]
+        },
+        {
+         "column": "Pictograph",
+         "label": "Pictographs",
+         "kind": "select",
+         "choices": [
+          [
+           "Rock art - prehistoric",
+           "Rock art - prehistoric"
+          ],
+          [
+           "Rock art - not prehistoric",
+           "Rock art - not prehistoric"
+          ],
+          [
+           "Graffiti",
+           "Graffiti"
+          ],
+          [
+           "Petroglyphs",
+           "Petroglyphs"
+          ]
+         ]
+        },
+        {
+         "column": "War_Amer",
+         "label": "Used during American war",
+         "kind": "checkbox"
+        },
+        {
+         "column": "War_Other",
+         "label": "Used during other wars",
+         "kind": "checkbox"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "Trench",
+       "label": "Trench",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Moat",
+       "label": "Moat",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "column": "CondComm",
+     "label": "Other conditions comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Disturbances",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "SurfHabit",
+       "label": "Surface habitation",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Garden",
+       "label": "Garden",
+       "kind": "checkbox"
+      },
+      {
+       "column": "BatGuano",
+       "label": "Bat guano digging",
+       "kind": "checkbox"
+      },
+      {
+       "column": "UXO",
+       "label": "UXO (unexploded bombs)",
+       "kind": "checkbox"
+      },
+      {
+       "column": "UXOCl",
+       "label": "UXO cleared",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Ordnance",
+       "label": "Other ordnance",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Looting",
+       "label": "Looting",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Erosion",
+       "label": "Erosion",
+       "kind": "checkbox"
+      },
+      {
+       "column": "AnimAct",
+       "label": "Animal activity",
+       "kind": "checkbox"
+      },
+      {
+       "column": "DepositRem",
+       "label": "Deposit removal",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Fire",
+       "label": "Fire",
+       "kind": "checkbox"
+      },
+      {
+       "column": "BombCrater",
+       "label": "Bomb crater",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "column": "DistComm",
+     "label": "Disturbance comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Site functions",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "PrehistHab",
+       "label": "Prehistoric occupation",
+       "kind": "checkbox"
+      },
+      {
+       "column": "HistOcc",
+       "label": "Historic occupation",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Religious",
+       "label": "Religious",
+       "kind": "checkbox"
+      },
+      {
+       "column": "MetalProd",
+       "label": "Metal production",
+       "kind": "checkbox"
+      },
+      {
+       "column": "STtoolWork",
+       "label": "Stone tool workshop",
+       "kind": "checkbox"
+      },
+      {
+       "column": "CeramProd",
+       "label": "Ceramic production",
+       "kind": "checkbox"
+      },
+      {
+       "column": "LogCoffin",
+       "label": "Log coffin",
+       "kind": "checkbox"
+      },
+      {
+       "column": "MortInter",
+       "label": "Mortuary interment",
+       "kind": "checkbox"
+      },
+      {
+       "column": "MortCrem",
+       "label": "Mortuary cremation",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Animist",
+       "label": "Animist practice",
+       "kind": "checkbox"
+      },
+      {
+       "column": "WarOccup",
+       "label": "Wartime occupation",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 2,
+     "items": [
+      {
+       "column": "Kiln_Func",
+       "label": "Kiln",
+       "kind": "select",
+       "choices": [
+        [
+         "Lime",
+         "Lime"
+        ],
+        [
+         "Tile",
+         "Tile"
+        ],
+        [
+         "Stoneware",
+         "Stoneware"
+        ],
+        [
+         "Brick",
+         "Brick"
+        ]
+       ]
+      },
+      {
+       "column": "RockArtAge",
+       "label": "Rock art",
+       "kind": "select",
+       "choices": [
+        [
+         "Prehistoric",
+         "Prehistoric"
+        ],
+        [
+         "Historic",
+         "Historic"
+        ],
+        [
+         "Graffiti",
+         "Graffiti"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "column": "PastFComm",
+     "label": "Past function comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Environment",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "DrySwidden",
+       "label": "Dry agriculture/swidden",
+       "kind": "checkbox"
+      },
+      {
+       "column": "WetRice",
+       "label": "Wet rice",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Orchards",
+       "label": "Orchards",
+       "kind": "checkbox"
+      },
+      {
+       "column": "OtherHort",
+       "label": "Garden/Other horticulture",
+       "kind": "checkbox"
+      },
+      {
+       "column": "FloodRec",
+       "label": "Flood recession",
+       "kind": "checkbox"
+      },
+      {
+       "column": "CommFor",
+       "label": "Commercial forest",
+       "kind": "checkbox"
+      },
+      {
+       "column": "NatFor",
+       "label": "Natural forest",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Grasslnd",
+       "label": "Grassland",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Spring",
+       "label": "Spring",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "column": "NatVeg",
+     "label": "Natural vegetation",
+     "kind": "text"
+    },
+    {
+     "column": "Crops",
+     "label": "Crops",
+     "kind": "text"
+    },
+    {
+     "column": "WldEdPl",
+     "label": "Wild edible plants",
+     "kind": "text"
+    },
+    {
+     "column": "IndPlant",
+     "label": "Industrial plants",
+     "kind": "text"
+    },
+    {
+     "column": "Fauna",
+     "label": "Fauna",
+     "kind": "text"
+    },
+    {
+     "column": "EnvComm",
+     "label": "Environment comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Lithics",
+   "columns": 1,
+   "items": [
+    {
+     "column": "Bag_ID",
+     "label": "Bag ID",
+     "kind": "text"
+    },
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 2,
+     "items": [
+      {
+       "column": "STFlakes",
+       "label": "Stone flakes",
+       "kind": "checkbox"
+      },
+      {
+       "column": "PeckPolish",
+       "label": "Pecked and polished",
+       "kind": "checkbox"
+      },
+      {
+       "column": "STCore",
+       "label": "Stone cores",
+       "kind": "checkbox"
+      },
+      {
+       "column": "FlakedOth",
+       "label": "Other flaked lithic",
+       "kind": "checkbox"
+      },
+      {
+       "column": "preform",
+       "label": "Preform",
+       "kind": "checkbox"
+      },
+      {
+       "column": "GrindStone",
+       "label": "Grinding stone",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Adze",
+       "label": "Adze",
+       "kind": "checkbox"
+      },
+      {
+       "column": "HammerPest",
+       "label": "Hammerstone/pestle",
+       "kind": "checkbox"
+      },
+      {
+       "column": "PartPolish",
+       "label": "Partly polished",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Bangle",
+       "label": "Bangle",
+       "kind": "checkbox"
+      },
+      {
+       "column": "FullPolish",
+       "label": "Fully polished",
+       "kind": "checkbox"
+      },
+      {
+       "column": "BangleCore",
+       "label": "Bangle core",
+       "kind": "checkbox"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Ceramics",
+   "columns": 1,
+   "items": [
+    {
+     "column": "CordEarth",
+     "label": "Earthenware, cordmarked",
+     "kind": "checkbox"
+    },
+    {
+     "column": "PlainEarth",
+     "label": "Earthenware, plain",
+     "kind": "checkbox"
+    },
+    {
+     "column": "DecEarth",
+     "label": "Earthenware, decorated",
+     "kind": "checkbox"
+    },
+    {
+     "column": "STware",
+     "label": "Stoneware",
+     "kind": "checkbox"
+    },
+    {
+     "column": "GlazedPnt",
+     "label": "Glazed painted stoneware",
+     "kind": "checkbox"
+    },
+    {
+     "column": "Porcelain",
+     "label": "Porcelain",
+     "kind": "checkbox"
+    },
+    {
+     "column": "NonVessel",
+     "label": "Non-vessel ceramics",
+     "kind": "checkbox"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Other finds",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "Metals",
+     "columns": 2,
+     "items": [
+      {
+       "column": "CopperArt",
+       "label": "Copper-base artifacts",
+       "kind": "checkbox"
+      },
+      {
+       "column": "IronArt",
+       "label": "Iron artifacts",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "kind": "group",
+     "label": "Other",
+     "columns": 3,
+     "items": [
+      {
+       "column": "AnimBone",
+       "label": "Animal bone",
+       "kind": "checkbox"
+      },
+      {
+       "column": "HumanBone",
+       "label": "Human bone",
+       "kind": "checkbox"
+      },
+      {
+       "column": "MiscBone",
+       "label": "Miscellaneous bone",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Beads",
+       "label": "Stone or glass beads",
+       "kind": "checkbox"
+      },
+      {
+       "column": "WarArtif",
+       "label": "Wartime artifacts",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "column": "Oth_Art",
+     "label": "Other artifacts",
+     "kind": "text"
+    },
+    {
+     "column": "ArtComm",
+     "label": "Artifact comments",
+     "kind": "textarea"
+    }
+   ]
+  },
+  {
+   "kind": "group",
+   "label": "Images",
+   "columns": 1,
+   "items": [
+    {
+     "kind": "group",
+     "label": "",
+     "columns": 3,
+     "items": [
+      {
+       "column": "GenView",
+       "label": "General view",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Panorama",
+       "label": "Panorama",
+       "kind": "checkbox"
+      },
+      {
+       "column": "MainFeat",
+       "label": "Main features",
+       "kind": "checkbox"
+      },
+      {
+       "column": "ArtRange",
+       "label": "Artifact range",
+       "kind": "checkbox"
+      },
+      {
+       "column": "SpelPhoto",
+       "label": "Speleothem photo",
+       "kind": "checkbox"
+      },
+      {
+       "column": "Env_Photo",
+       "label": "Environment",
+       "kind": "checkbox"
+      }
+     ]
+    },
+    {
+     "column": "ImageComm",
+     "label": "Image comments",
+     "kind": "textarea"
+    },
+    {
+     "column": "Photo",
+     "label": "Photo",
+     "kind": "photo"
+    }
+   ]
+  }
+ ]
+}

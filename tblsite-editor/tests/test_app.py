@@ -1,0 +1,204 @@
+"""
+Field rules run anywhere. The database tests write to tblSite, so they run only
+against a throwaway copy whose name contains "test":
+
+    TBLSITE_TEST_DB=tblsite_editor_test pytest
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import fields  # noqa: E402
+
+BOX = {"column": "Cave", "label": "Cave", "kind": "checkbox"}
+ACCESS = {"column": "Acces", "label": "Accessibility", "kind": "multiselect",
+          "choices": [["In village", "In village"], ["Boat", "Boat"]]}
+DATE = {"column": "Site_Date", "label": "Date", "kind": "date"}
+
+
+def test_checkbox_is_minus_one():
+    assert fields.to_form(BOX, -1.0) == "1"
+    assert fields.to_form(BOX, None) == "0"
+    assert fields.to_db(BOX, "1", "real") == -1
+    assert fields.to_db(BOX, "0", "real") == 0
+
+
+def test_multiselect_round_trip_and_older_values():
+    assert fields.parse_multi('{"In village","Boat"}') == ["In village", "Boat"]
+    assert fields.parse_multi("by road") == ["by road"]
+    assert fields.format_multi(["Boat", "In village"], ACCESS["choices"]) == '{"In village","Boat"}'
+    form = MultiDict([("orig-Acces", "by road"), ("Acces", "by road")])
+    assert fields.submitted(ACCESS, form) == ("by road", "by road")
+
+
+def test_numbers_and_dates_are_checked():
+    number = {"column": "DimenA", "label": "A", "kind": "text"}
+    assert fields.to_db(number, "2.5", "real") == 2.5
+    with pytest.raises(ValueError):
+        fields.to_db(number, "about 3", "real")
+    assert fields.to_db(DATE, "5/1/2026", "text") == "5/1/2026"
+    with pytest.raises(ValueError):
+        fields.to_db(DATE, "2026/13/01", "text")
+
+
+DBNAME = os.environ.get("TBLSITE_TEST_DB", "")
+needs_db = pytest.mark.skipif("test" not in DBNAME, reason="set TBLSITE_TEST_DB to a throwaway copy")
+
+
+def browser_post(html):
+    """What a browser would send for the edit form if nothing were touched."""
+    from html.parser import HTMLParser
+
+    class Form(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.data, self.inside, self.area, self.select, self.first = MultiDict(), False, None, None, None
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "form":
+                self.inside = a.get("id") == "site-form"
+            if not self.inside:
+                return
+            if tag == "input" and a.get("name"):
+                if a.get("type") != "checkbox" or "checked" in a:
+                    self.data.add(a["name"], a.get("value") or "")
+            elif tag == "textarea":
+                self.area, self.text = a["name"], ""
+            elif tag == "select":
+                self.select, self.first, self.chosen = a["name"], None, None
+            elif tag == "option":
+                if self.first is None:
+                    self.first = a.get("value") or ""
+                if "selected" in a:
+                    self.chosen = a.get("value") or ""
+
+        def handle_data(self, data):
+            if self.area:
+                self.text += data
+
+        def handle_endtag(self, tag):
+            if tag == "textarea" and self.area:
+                text = self.text[1:] if self.text.startswith("\n") else self.text
+                self.data.add(self.area, text.replace("\n", "\r\n"))
+                self.area = None
+            elif tag == "select" and self.select:
+                self.data.add(self.select, self.first if self.chosen is None else self.chosen)
+                self.select = None
+            elif tag == "form":
+                self.inside = False
+
+    parser = Form()
+    # browsers turn every line ending into \n before reading a page
+    parser.feed(html.replace("\r\n", "\n").replace("\r", "\n"))
+    return parser.data
+
+
+@pytest.fixture
+def client():
+    from app import create_app
+    app = create_app([{"name": "test", "host": "localhost", "port": 5432, "dbname": DBNAME}])
+    client = app.test_client()
+    page = client.get("/login").get_data(as_text=True)
+    token = re.search(r'name="csrf" value="(\w+)"', page).group(1)
+    reply = client.post("/login", data={"csrf": token, "server": "0", "user": os.environ["USER"]})
+    assert reply.status_code == 302
+    return client
+
+
+def query(statement, *args):
+    import db
+    with db.transaction({"host": "localhost", "dbname": DBNAME}) as cur:
+        cur.execute(statement, args)
+        return cur.fetchall() if cur.description else []
+
+
+def row(record_no):
+    return query('SELECT to_jsonb(t) AS r FROM "tblSite" t WHERE "Record_No" = %s', record_no)[0]["r"]
+
+
+@needs_db
+def test_saving_untouched_records_changes_nothing(client):
+    """Every record: open it, press Save, compare the row."""
+    numbers = [r["Record_No"] for r in query('SELECT "Record_No" FROM "tblSite"')]
+    changed = []
+    for n in numbers:
+        before = row(n)
+        data = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
+        reply = client.post(f"/site/{n}", data=data, follow_redirects=True)
+        if "Nothing had changed." not in reply.get_data(as_text=True) or row(n) != before:
+            changed.append(n)
+    assert changed == []
+
+
+@needs_db
+def test_add_edit_conflict_history_accept_delete(client):
+    scenario(client, triggers=True)
+
+
+@needs_db
+def test_works_without_triggers(client):
+    names = ("tblSite_stamp", "tblSite_keep_deleted")
+    for name in names:
+        query(f'ALTER TABLE "tblSite" DISABLE TRIGGER "{name}"')
+    try:
+        scenario(client, triggers=False)
+    finally:
+        for name in names:
+            query(f'ALTER TABLE "tblSite" ENABLE TRIGGER "{name}"')
+
+
+def scenario(client, triggers):
+    token = re.search(r'name="csrf" value="(\w+)"', client.get("/site/new").get_data(as_text=True)).group(1)
+    data = browser_post(client.get("/site/new").get_data(as_text=True))
+    data["Site_Name"] = "Test <cave> & co"
+    data["Cave"] = "1"
+    data.setlist("Acces", ["Boat", "In village"])
+    reply = client.post("/site/new", data=data)
+    assert reply.status_code == 302
+    n = int(reply.headers["Location"].rsplit("/", 1)[1])
+    added = row(n)
+    assert added["Cave"] == -1 and added["Rockshelt"] == 0 and added["Acces"] == '{"In village","Boat"}'
+    assert added["Initial_Date"] and added["Last_Modified"]
+
+    query('UPDATE "tblSite" SET "Last_Modified" = %s WHERE "Record_No" = %s', "2000-01-01", n)
+    first = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
+    second = first.copy()
+    first["Vill_Name"] = "Ban One"
+    assert client.post(f"/site/{n}", data=first).status_code == 302
+    second["Site_Short"] = "short"
+    reply = client.post(f"/site/{n}", data=second).get_data(as_text=True)
+    assert "Not saved" in reply and row(n)["Site_Short"] is None
+    again = browser_post(reply)
+    assert client.post(f"/site/{n}", data=again).status_code == 302
+    assert (row(n)["Site_Short"], row(n)["Vill_Name"]) == ("short", "Ban One")
+
+    assert not row(n)["Last_Modified"].startswith("2000")
+    history = client.get(f"/site/{n}/history").get_data(as_text=True)
+    assert ("Ban One" in history) == triggers
+
+    query('UPDATE "tblSite" SET "Load_Status" = %s WHERE "Record_No" = %s', "new", n)
+    client.post(f"/site/{n}/accept", data={"csrf": token})
+    assert row(n)["Load_Status"] is None
+
+    data = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
+    data["DimenA"] = "wide"
+    assert "is not a number" in client.post(f"/site/{n}", data=data).get_data(as_text=True)
+
+    page = client.get(f"/site/{n}/delete").get_data(as_text=True)
+    version = re.search(r'name="version" value="(\d+)"', page).group(1)
+    assert client.post(f"/site/{n}/delete", data={"version": version}).status_code == 400   # no token
+    client.post(f"/site/{n}/delete", data={"csrf": token, "version": version})
+    assert client.get(f"/site/{n}").status_code == 404
+    kept = query('SELECT old_row, changed_by FROM "tblSite_history" WHERE "Record_No" = %s '
+                 'ORDER BY history_id DESC LIMIT 1', n)
+    if triggers:
+        assert kept[0]["old_row"]["Vill_Name"] == "Ban One" and kept[0]["changed_by"]
+    else:
+        assert kept == []

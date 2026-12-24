@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Delete{% endblock %}
+{% block content %}
+<h1>Delete {{ record.Site_Name or "(no name)" }}, record {{ record.Record_No }}?</h1>
+{% if info.keeps_deleted %}
+  <p>The record is removed from tblSite. A copy is kept in tblSite_history, but this app cannot restore it.</p>
+{% else %}
+  <p class="flash error">This is permanent. This database keeps no copy of deleted records, so only a backup could bring it back.</p>
+{% endif %}
+{% if record.Load_Hash %}
+  <p class="flash warn">This record was matched to a tablet record. If that tablet file is loaded again, the site will come back.
+  To keep it out of the site catalog for good, leave a record marked duplicate or invalid instead of deleting it.</p>
+{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="version" value="{{ version }}">
+  <button class="danger">Delete this site</button>
+  <a href="{{ url_for('site', record_no=record.Record_No) }}">Cancel</a>
+</form>
+{% endblock %}

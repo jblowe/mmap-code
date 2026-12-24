@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ record.Site_Name if record else "New site" }}{% endblock %}
+
+{% macro control(f) %}
+  {% set name = f.column %}
+  {% if name in values %}
+    {% set value = values[name] %}
+    <input type="hidden" name="orig-{{ name }}" value="{{ originals[name] }}">
+    {% if f.kind == "checkbox" %}
+      <label class="check"><input type="checkbox" name="{{ name }}" value="1" {% if value == "1" %}checked{% endif %}> {{ f.label }}</label>
+    {% elif f.kind == "multiselect" %}
+      {% set picked = parse_multi(value) %}
+      {% set known = f.choices | map(attribute=0) | list %}
+      <fieldset class="multi"><legend>{{ f.label }}</legend>
+        {% for key, label in f.choices %}
+          <label class="check"><input type="checkbox" name="{{ name }}" value="{{ key }}" {% if key in picked %}checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+        {% for extra in picked if extra not in known %}
+          <label class="check"><input type="checkbox" name="{{ name }}" value="{{ extra }}" checked> {{ extra }} <em>(older value)</em></label>
+        {% endfor %}
+      </fieldset>
+    {% elif f.kind == "select" %}
+      {% set known = f.choices | map(attribute=0) | list %}
+      <label>{{ f.label }}
+        <select name="{{ name }}">
+          <option value=""></option>
+          {% for key, label in f.choices %}<option value="{{ key }}" {% if key == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          {% if value and value not in known %}<option value="{{ value }}" selected>{{ value }} (not in list)</option>{% endif %}
+        </select>
+      </label>
+    {% elif f.kind == "textarea" %}
+      {# a browser drops one newline straight after the tag, so add one #}
+      <label>{{ f.label }}<textarea name="{{ name }}" rows="4">{{ "\n" }}{{ value }}</textarea></label>
+    {% elif f.kind == "photo" %}
+      <label>{{ f.label }} <span class="muted">(not editable here)</span><input value="{{ value }}" readonly></label>
+    {% else %}
+      <label>{{ f.label }}<input name="{{ name }}" value="{{ value }}" {% if f.kind == "date" %}placeholder="yyyy/mm/dd"{% endif %}></label>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+{% macro items(list, columns) %}
+  <div class="grid cols-{{ columns }}">
+    {% for f in list %}
+      {% if f.kind == "group" %}
+        <div class="group {% if f.label %}titled{% endif %}">
+          {% if f.label %}<h3>{{ f.label }}</h3>{% endif %}
+          {{ items(f['items'], f.columns) }}
+        </div>
+      {% else %}<div>{{ control(f) }}</div>{% endif %}
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{% block content %}
+<p><a href="{{ url_for('sites') }}">&larr; All sites</a></p>
+<div class="title">
+  <h1>{% if record %}{{ record.Site_Name or "(no name)" }} <span class="muted">no. {{ record.Record_No }}</span>{% else %}New site{% endif %}</h1>
+  {% if record and record.Load_Status %}<span class="mark">{{ record.Load_Status }}</span>{% endif %}
+  {% if record and record.Load_Status in ["new", "duplicate"] %}
+    <form method="post" action="{{ url_for('accept_site', record_no=record.Record_No) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button>Accept</button>
+    </form>
+  {% endif %}
+  <span class="push"></span>
+  {% if record and info.history %}<a href="{{ url_for('site_history', record_no=record.Record_No) }}">History</a>{% endif %}
+  {% if record %}<a class="danger" href="{{ url_for('delete_site', record_no=record.Record_No) }}">Delete</a>{% endif %}
+</div>
+
+{% if missing %}<p class="flash warn">This database has no column for: {{ missing | join(", ") }}. Those fields are hidden.</p>{% endif %}
+{% if conflict is defined %}
+  <div class="flash warn">
+    Your changes are still in the form; the other fields now show the saved record. Check, then Save again.
+    <ul>{% for label, before, after in conflict %}<li>{{ label }}: was "{{ before }}", now "{{ after }}"</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+
+<form method="post" id="site-form" data-dirty="{{ 'true' if request.method == 'POST' else 'false' }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="version" value="{{ version }}">
+  <nav class="tabs">
+    {% for tab in form.tabs %}<button type="button" data-tab="{{ loop.index0 }}">{{ tab.label }}</button>{% endfor %}
+    {% if others %}<button type="button" data-tab="{{ form.tabs | length }}">Other columns</button>{% endif %}
+  </nav>
+  {% for tab in form.tabs %}
+    <section class="panel" data-panel="{{ loop.index0 }}"><h2>{{ tab.label }}</h2>{{ items(tab['items'], tab.columns) }}</section>
+  {% endfor %}
+  {% if others %}
+    <section class="panel" data-panel="{{ form.tabs | length }}"><h2>Other columns</h2>
+      <table><tbody>{% for name, value in others %}<tr><th>{{ name }}</th><td>{{ "" if value is none else number_text(value) }}</td></tr>{% endfor %}</tbody></table>
+    </section>
+  {% endif %}
+    <div class="savebar"><button class="primary">{{ "Save" if record else "Add site" }}</button>
+      <a href="{{ url_for('site', record_no=record.Record_No) if record else url_for('sites') }}">Cancel</a></div>
+</form>
+{% endblock %}

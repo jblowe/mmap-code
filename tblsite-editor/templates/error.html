@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Database error{% endblock %}
+{% block content %}
+<h1>Database error</h1>
+<pre>{{ message }}</pre>
+<p><a href="{{ url_for('sites') }}">Back to the site list</a></p>
+{% endblock %}
