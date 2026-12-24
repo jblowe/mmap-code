@@ -2,3 +2,4 @@
 # own .gitignore for project-specific rules.
 .DS_Store
 .idea/
+update_mmap.local

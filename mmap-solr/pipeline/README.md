@@ -39,7 +39,20 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 
 ## Running components locally (surrogates)
 
-You don't need the full EC2 box to exercise most of this:
+`../update_mmap.sh` runs on a laptop too, and updates the same **live** database
+as EC2. Restore live to localhost by hand when you want the local copy current.
+
+Without `/mnt/images` it uses `~/image_repos/LaosPhotos`,
+`~/image_repos/MMAP_GIS_data` and local image links. Set `CONNECT_STRING` (and
+any folder overrides) in `../update_mmap.local`, which is not in git; see the
+top of the script. Keep the password in `~/.pgpass`.
+
+```
+./update_mmap.sh --dry-run    # what would the tablet load do?
+./update_mmap.sh              # everything
+```
+
+You can also run the steps one at a time:
 
 - `build_derivatives.sh` just needs a local `originals/` tree and ImageMagick.
 - `reload_sites_core.sh` / `reload_artifacts_core.sh` need `CONNECT_STRING`
