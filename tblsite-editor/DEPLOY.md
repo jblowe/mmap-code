@@ -2,7 +2,7 @@
 
 Follows the other Flask apps on that server: mod_wsgi, the venv in
 `/home/ubuntu/venv`, and HTTPS at the load balancer. The hostname
-`tblsite.johnblowe.com` is a suggestion; change it in the vhost if you like.
+The site is `tblsite-editor.johnblowe.com`.
 
 ## Before you start
 
@@ -62,7 +62,7 @@ A restart interrupts the other sites on the server for a few seconds.
 
 ## Check
 
-1. `https://tblsite.johnblowe.com/` shows the sign-in page.
+1. `https://tblsite-editor.johnblowe.com/` shows the sign-in page.
 2. Sign in, open a site, press Save without changing anything: it should say
    "Nothing had changed."
 3. If the page shows an error, look in `/var/log/apache2/tblsite-editor/`.
