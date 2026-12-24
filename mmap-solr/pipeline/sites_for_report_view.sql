@@ -4,7 +4,6 @@
 -- Checkboxes are -1 when ticked. New columns may only be added at the end.
 CREATE OR REPLACE VIEW public.sites_for_report AS
  SELECT "Record_No",
-    "SiteID",
     "Site_Num",
     "Site_Name",
     "Site_Short",
