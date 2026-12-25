@@ -52,6 +52,21 @@ class Writing(unittest.TestCase):
     def test_empty_values_never_erase(self):
         self.assertEqual(core.changes(photo(author="A", title="B"), "", "", "", ""), {})
 
+    def test_new_title_replaces_the_description_too(self):
+        old = photo(title="Ban Chom Ngua")
+        written = core.changes(old, "", "That Bosot", "", "")
+        self.assertEqual(written["XMP-dc:Description"], "That Bosot")
+
+    def test_subject_is_also_a_keyword_and_others_are_kept(self):
+        old = photo(subject="Feature")
+        old["meta"][core.KEYWORDS] = ["cave", "Feature"]
+        written = core.changes(old, "", "", "People", "")
+        self.assertEqual(written[core.KEYWORDS], ["cave", "People"])
+        old = photo(subject="Feature")
+        self.assertEqual(core.changes(old, "", "", "Feature", ""), {core.KEYWORDS: ["Feature"]})
+        old["meta"][core.KEYWORDS] = "Feature"
+        self.assertEqual(core.changes(old, "", "", "Feature", ""), {})
+
     def test_changed_date_keeps_the_time(self):
         written = core.changes(photo(date="2026:12:03 09:04:01"), "", "", "", "2026-12-04")
         self.assertEqual(written, {"ExifIFD:DateTimeOriginal": "2026:12:04 09:04:01"})

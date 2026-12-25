@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QImage, QImageReader, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
+from PySide6.QtGui import QImage, QImageIOHandler, QImageReader, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QProgressDialog, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -59,6 +59,38 @@ class Cell(QFrame):
         self.colour = colour
         self.note.setText(self.note.fontMetrics().elidedText(note, Qt.ElideRight, 220))
         self.setToolTip(tip)
+
+
+class Viewer(QDialog):
+    """One photo as large as the screen allows. Click or press Esc to close."""
+
+    def __init__(self, parent, path):
+        super().__init__(parent)
+        self.setWindowTitle(path.name)
+        screen = parent.screen().availableGeometry()
+        room = QSize(screen.width() - 80, screen.height() - 120)
+        reader = QImageReader(str(path))
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if size.isValid():
+            # the size is that of the stored picture, which may lie on its side
+            turned = bool(reader.transformation() & QImageIOHandler.TransformationRotate90)
+            box = room.transposed() if turned else room
+            if size.width() > box.width() or size.height() > box.height():
+                reader.setScaledSize(size.scaled(box, Qt.KeepAspectRatio))
+        image = reader.read()
+        picture = QLabel(alignment=Qt.AlignCenter)
+        if image.isNull():
+            picture.setText("This photo cannot be shown.")
+            picture.setMinimumSize(360, 160)
+        else:
+            picture.setPixmap(QPixmap.fromImage(image))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(picture)
+
+    def mouseReleaseEvent(self, event):
+        self.accept()
 
 
 class Row:
@@ -226,6 +258,7 @@ class Window(QMainWindow):
         sites = QPushButton("Import site list…")
         sites.clicked.connect(self.import_sites)
         QShortcut(QKeySequence.Delete, self.table, self.remove_selected)
+        self.table.cellClicked.connect(self.enlarge)
 
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
@@ -320,6 +353,7 @@ class Window(QMainWindow):
         self.table.insertRow(at)
         thumb = QTableWidgetItem()
         thumb.setTextAlignment(Qt.AlignCenter)
+        thumb.setToolTip("Click to see the whole photo")
         name = QTableWidgetItem(photo["path"].name)
         name.setToolTip(str(photo["path"]))
         for column, item in ((THUMB_COL, thumb), (NAME_COL, name)):
@@ -348,6 +382,10 @@ class Window(QMainWindow):
         else:
             item.setData(Qt.DecorationRole, QPixmap.fromImage(
                 image.scaled(THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+
+    def enlarge(self, row, column):
+        if column == THUMB_COL:
+            Viewer(self, self.rows[row].photo["path"]).exec()
 
     def set_all(self, combo, field):
         value = combo.currentText()

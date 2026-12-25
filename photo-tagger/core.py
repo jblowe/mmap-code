@@ -15,13 +15,16 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic"}
 BACKUP_FOLDER = "originals_backup"
 GPS_WITHIN_METRES = 300
 
-# the same tags photo-pipeline/process_photos.py reads and writes
+# what photo-pipeline/process_photos.py uses, plus XMP Description, which Windows
+# also sets from the title
 TAGS = {
     "author": ("IFD0:Artist", "IFD0:XPAuthor", "XMP-dc:Creator"),
-    "title": ("IFD0:XPTitle", "XMP-dc:Title", "IFD0:ImageDescription"),
+    "title": ("IFD0:XPTitle", "XMP-dc:Title", "IFD0:ImageDescription", "XMP-dc:Description"),
     "subject": ("IFD0:XPSubject",),
     "date": ("ExifIFD:DateTimeOriginal",),
 }
+# keywords ("Tags" in Windows): Macs show these, but not XPSubject
+KEYWORDS = "XMP-dc:Subject"
 SUBJECT_ALIASES = {"artifact": "artifactsonsite", "artifactonsite": "artifactsonsite",
                    "misc": "miscellaneous"}
 
@@ -213,7 +216,7 @@ def read_photos(paths):
         return []
     args = ["-j", "-n", "-G1", "-m", "-charset", "filename=utf8",
             "-Composite:GPSLatitude", "-Composite:GPSLongitude", "-File:FileType"]
-    args += [f"-{t}" for tags in TAGS.values() for t in tags]
+    args += [f"-{t}" for tags in TAGS.values() for t in tags] + [f"-{KEYWORDS}"]
     run = run_exiftool(args + [str(p) for p in paths])
     if not run.stdout:
         raise RuntimeError(run.stderr.strip() or "ExifTool returned nothing")
@@ -234,6 +237,18 @@ def read_photos(paths):
     return photos
 
 
+def keywords(meta):
+    value = meta.get(KEYWORDS, [])
+    return [str(v) for v in (value if isinstance(value, list) else [value])]
+
+
+def new_keywords(meta, subject):
+    """The photo's keywords with the subject among them, in place of its old one."""
+    old = text_of(meta.get(TAGS["subject"][0]))
+    kept = [k for k in keywords(meta) if k not in (old, subject)]
+    return kept + [subject]
+
+
 def changes(photo, author, title, subject, day):
     """The tags to write. An empty value never erases anything."""
     meta, write = photo["meta"], {}
@@ -241,6 +256,11 @@ def changes(photo, author, title, subject, day):
         value = " ".join((value or "").splitlines()).strip()
         if value and any(text_of(meta.get(t)) != value for t in TAGS[field]):
             write.update({t: value for t in TAGS[field]})
+    subject = " ".join((subject or "").splitlines()).strip()
+    if subject:
+        wanted = new_keywords(meta, subject)
+        if sorted(wanted) != sorted(keywords(meta)):
+            write[KEYWORDS] = wanted
     if day:
         tag = TAGS["date"][0]
         old = text_of(meta.get(tag))
@@ -269,7 +289,9 @@ def back_up(path):
 def save(path, write):
     back_up(path)
     args = ["-overwrite_original", "-P", "-m", "-n", "-charset", "filename=utf8"]
-    args += [f"-{tag}={value}" for tag, value in write.items()]
+    for tag, value in write.items():
+        # a list is written one item at a time, and replaces what was there
+        args += [f"-{tag}={v}" for v in (value if isinstance(value, list) else [value])]
     run = run_exiftool(args + [str(path)])
     if run.returncode:
         raise RuntimeError(run.stderr.strip() or "ExifTool failed")

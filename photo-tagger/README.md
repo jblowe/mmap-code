@@ -15,6 +15,10 @@ table, then press **Save**.
   site that day, or one within 300 m of the photo's GPS position. Otherwise
   choose from that day's sites. An **amber** outline means the value is missing,
   or differs from what is in the photo.
+* Click a thumbnail to see the whole photo; click again or press Esc to close.
+* The site is written as the title and the description, as Windows does it. The
+  subject is also added to the keywords ("Tags"), because a Mac does not show
+  Windows' Subject field. Other keywords are kept.
 * **Set all rows** changes every row, or only the selected ones (click a
   filename; Shift or Ctrl for more).
 * An empty value never erases what is in a photo.
