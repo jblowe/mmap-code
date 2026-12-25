@@ -1,7 +1,7 @@
 # config.py - user-editable configuration for the Flask Postgres Table Editor
 
 # Branding
-APP_LOGO = 'mmap-logo-pot-and-river.png'   # placed in static/img/
+APP_LOGO = 'mmap-logo-small.svg'   # placed in static/img/
 APP_TITLE = 'Middle Mekong Archaeology Project'
 BANNER_BG = '#f9d88d'                # navbar background
 BANNER_FG = '#002868'                # navbar text
