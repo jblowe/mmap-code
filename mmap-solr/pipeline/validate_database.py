@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+"""
+validate_database.py - report inconsistencies in the database and photo folders.
+
+    python3 validate_database.py PHOTO_DIR [--photo-list FILE] [--out DIR]
+
+PHOTO_DIR holds originals/ and derivatives/. CONNECT_STRING names the database.
+--photo-list is mmap-site-photos.csv from reload_sites_core.sh; it shows what
+the pipeline did with each image. The report is written to DIR as
+validation.md and validation.txt. Nothing is changed. Findings do not make the
+exit status non-zero.
+
+Easiest to run as: ./update_mmap.sh --validate
+"""
+import argparse
+import csv
+import difflib
+import filecmp
+import os
+import sys
+import textwrap
+import unicodedata
+import re
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+
+from csv_to_postgres import _import_psycopg
+from generate_site_catalog import IMAGE_TYPES
+from load_tablet_sites import day_of, plain_name
+
+# tables with a Site_Name column that is not a reference to tblSite
+NOT_REFERENCES = {
+    "tblSite",
+    "tblDubious_SuspectSites",      # its own list of suspect sites
+    "MMAPSite2013", "RevisitedXY", "tblSites2016-2017",     # old site lists
+}
+# as in build_derivatives.sh
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".webp", ".pdf"}
+MADE_AS_JPG = {".pdf", ".tif"}
+CATALOG_FOLDERS = [label for label, _ in IMAGE_TYPES] + ["Map"]
+SHOWN_TYPES = {field[:-len("_THUMBNAILS_ss")] for _, field in IMAGE_TYPES} | {"Map"}
+SITE_FOLDER = re.compile(r"^(\d{4})[-_](\d{2})[-_](\d{2}) +(.+)$")
+LONG_LIST = 200
+# the workarounds in reload_sites_core.sh that make folder names fit: what the
+# folder path looks like, and what the pipeline does with it. Keep in step.
+WORKAROUNDS = [
+    (r"(?i)old-", "Old- in the path", "images skipped"),
+    (r"^extra_maps/", "extra_maps/", "images skipped"),
+    (r"^missing_site_name/", "missing_site_name/", "next folder down taken as the site; no date"),
+    (r"Articts", "Articts", "read as Artifacts"),
+    (r"/\d+\. ", "numbered folder, e.g. '1. General view'", "number removed"),
+    (r"General V", "General View", "read as General view"),
+    (r"(?i)Studio Artifacts shot", "Studio Artifacts shot", "read as Studio artifact shot"),
+    (r"(?i)Studio Individual +Shot Art", "Studio Individual Shot Art", "read as Studio artifact shot"),
+    (r"(?i)Studio Bag Shot Art", "Studio Bag Shot Art, ... Artifact", "read as Studio bag shot"),
+    (r"(?i)Studio Bag shot(?! Art)", "Studio Bag shot",
+     "read as Artifacts bag shot, which the catalog does not show"),
+    (r"(?i)Artifacts/(Studio (Artifacts shot|Individual +Shot Art|Bag shot)|In situ Artifact)",
+     "studio or in situ folder inside Artifacts/", "the Artifacts/ level is dropped"),
+    (r"(?i)In situ Artifacts?|Artifacts in situ|Artifacts {2,}on site",
+     "other wordings of Artifacts on site", "read as Artifacts on site"),
+]
+
+
+# ---------------------------------------------------------------- report model
+
+class Section:
+    def __init__(self, number, title):
+        self.number, self.title = number, title
+        self.blocks = []
+        self.counts = []        # (what, how many) for the summary
+
+    def count(self, what, n):
+        self.counts.append((what, n))
+
+    def note(self, text):
+        self.blocks.append(("note", text))
+
+    def table(self, title, headers, rows):
+        """A table with a heading; says "none" when there are no rows."""
+        self.blocks.append(("table", title, headers, [[str(c) for c in r] for r in rows]))
+
+    def names(self, title, names):
+        self.blocks.append(("names", title, list(names)))
+
+
+def markdown(header, sections):
+    def cell(value):
+        return value.replace("|", "\\|")
+
+    def table(headers, rows):
+        yield "| " + " | ".join(headers) + " |"
+        yield "|" + "---|" * len(headers)
+        for row in rows:
+            yield "| " + " | ".join(map(cell, row)) + " |"
+
+    out = [f"# {header[0]}", ""] + [f"- {line}" for line in header[1:]]
+    out += ["", "## Summary", ""]
+    out += table(["Check", "Finding", "Count"], summary_rows(sections))
+    for s in sections:
+        out += ["", f"## {s.number}. {s.title}"]
+        for block in s.blocks:
+            out.append("")
+            if block[0] == "note":
+                out.append(block[1])
+            elif block[0] == "table":
+                _, title, headers, rows = block
+                out += [f"### {title} ({len(rows)})", ""]
+                out += table(headers, rows) if rows else ["None."]
+            else:
+                _, title, names = block
+                out += [f"### {title} ({len(names)})", "", ", ".join(names) or "None."]
+    return "\n".join(out) + "\n"
+
+
+def plain_text(header, sections):
+    def table(headers, rows):
+        widths = [max(len(r[i]) for r in [headers] + rows) for i in range(len(headers))]
+        numeric = [all(r[i].replace(",", "").isdigit() for r in rows) for i in range(len(headers))]
+
+        def line(row):
+            cells = [c.rjust(w) if n else c.ljust(w) for c, w, n in zip(row, widths, numeric)]
+            return ("  " + "  ".join(cells)).rstrip()
+
+        # a long last column is wrapped under itself
+        indent = 2 + sum(widths[:-1]) + 2 * (len(widths) - 1)
+        if indent + widths[-1] > 110 and indent < 80:
+            widths[-1] = max(110 - indent, len(headers[-1]))
+        yield line(headers)
+        yield line(["-" * w for w in widths])
+        for row in rows:
+            parts = textwrap.wrap(row[-1], widths[-1], break_on_hyphens=False) or [""]
+            if len(row[-1]) <= widths[-1]:
+                parts = [row[-1]]
+            yield line(row[:-1] + parts[:1])
+            for part in parts[1:]:
+                yield " " * indent + part
+
+    out = [header[0], "=" * len(header[0])] + header[1:]
+    out += ["", "SUMMARY", "-------"]
+    out += table(["Check", "Finding", "Count"], summary_rows(sections))
+    for s in sections:
+        title = f"{s.number}. {s.title.upper()}"
+        out += ["", "", title, "-" * len(title)]
+        for block in s.blocks:
+            out.append("")
+            if block[0] == "note":
+                out += textwrap.wrap(block[1], 90)
+            elif block[0] == "table":
+                _, heading, headers, rows = block
+                out.append(f"{heading} ({len(rows)})")
+                out += table(headers, rows) if rows else ["  None."]
+            else:
+                _, heading, names = block
+                out.append(f"{heading} ({len(names)})")
+                out += textwrap.wrap(", ".join(names) or "None.", 90, initial_indent="  ",
+                                     subsequent_indent="  ", break_on_hyphens=False)
+    return "\n".join(out) + "\n"
+
+
+def summary_rows(sections):
+    return [[str(s.number), what, f"{n:,}"] for s in sections for what, n in s.counts]
+
+
+# ---------------------------------------------------------------- the data
+
+def nfc(text):
+    return unicodedata.normalize("NFC", text)
+
+
+def blank(value):
+    return value is None or not str(value).strip()
+
+
+def closest(value, names):
+    """The known name most likely meant by a value that matches none exactly."""
+    wanted = plain_name(value)
+    for name in names:
+        if plain_name(name) == wanted:
+            return name
+    plain = {plain_name(n): n for n in names}
+    close = difflib.get_close_matches(wanted, list(plain), n=1, cutoff=0.9)
+    return plain[close[0]] if close else ""
+
+
+def read_database(conn_string):
+    _, sql, connect = _import_psycopg()
+    conn = connect(conn_string)
+    cur = conn.cursor()
+    cur.execute("SET TRANSACTION READ ONLY")
+
+    def query(statement):
+        cur.execute(statement)
+        return cur.fetchall()
+
+    # the view leaves out tablet records not (yet) accepted, as the catalog does
+    sites = [dict(zip(("no", "name", "short", "village", "date"), row)) for row in query(
+        'SELECT "Record_No", "Site_Name", "Site_Short", "Vill_Name", "Site_Date" '
+        'FROM sites_for_report ORDER BY "Record_No"')]
+    set_aside = query('SELECT count(*) FROM "tblSite"')[0][0] - len(sites)
+    villages = query('SELECT "Record_No", "Village_Name" FROM "tblVillage" ORDER BY "Record_No"')
+    references = {}
+    for (table,) in query(
+            "SELECT c.table_name FROM information_schema.columns c "
+            "JOIN information_schema.tables t USING (table_schema, table_name) "
+            "WHERE c.table_schema = 'public' AND c.column_name = 'Site_Name' "
+            "AND t.table_type = 'BASE TABLE' ORDER BY 1"):
+        if table in NOT_REFERENCES or table.startswith("tblSite_"):
+            continue
+        cur.execute(sql.SQL('SELECT "Site_Name", count(*) FROM {} GROUP BY 1').format(sql.Identifier(table)))
+        references[table] = cur.fetchall()
+    conn.close()
+    return sites, set_aside, villages, references
+
+
+def read_tree(root):
+    """{relative path: size} of the files, and the hidden files other than .DS_Store."""
+    files, hidden = {}, []
+    for folder, dirs, names in os.walk(root):
+        dirs.sort()
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            relative = nfc(os.path.relpath(path, root).replace(os.sep, "/"))
+            if any(part.startswith(".") for part in relative.split("/")):
+                if name != ".DS_Store":
+                    hidden.append(relative)
+                continue
+            try:
+                files[relative] = os.path.getsize(path)
+            except OSError:
+                files[relative] = 0         # a broken link
+    return files, hidden
+
+
+def is_image(path):
+    return os.path.splitext(path)[1].lower() in IMAGE_SUFFIXES
+
+
+def read_photo_list(path):
+    """{image path: type the pipeline gave it}"""
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+        rows = csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        return {nfc(r["THUMBNAIL_ss"]): r["TYPE_s"] for r in rows if r.get("TYPE_s")}
+
+
+def pipeline_view(paths):
+    """
+    The images as reload_sites_core.sh reads them: yields (path, site folder,
+    parts from the site folder down). extra_maps/ and any Old- path are skipped,
+    and under missing_site_name/ the next folder down is taken as the site.
+    """
+    for path in paths:
+        parts = path.split("/")
+        if not is_image(path) or len(parts) < 2 or "old-" in path.lower() or parts[0] == "extra_maps":
+            continue
+        if parts[0] == "missing_site_name" and len(parts) > 2:
+            yield path, "/".join(parts[:2]), parts[1:]
+        else:
+            yield path, parts[0], parts
+
+
+# ---------------------------------------------------------------- the checks
+
+def check_references(sites, references):
+    s = Section(1, "Site names used in other tables")
+    known = sorted({r["name"] for r in sites if not blank(r["name"])})
+    exact = set(known)
+    overview, unmatched, total_rows, total_names = [], [], 0, set()
+    for table, values in references.items():
+        missing = [(v, n) for v, n in values if not blank(v) and v not in exact]
+        overview.append([table, f"{sum(n for _, n in values):,}",
+                         f"{sum(n for v, n in values if blank(v)):,}", f"{sum(n for _, n in missing):,}"])
+        total_rows += sum(n for _, n in missing)
+        total_names.update(v for v, _ in missing)
+        for value, n in sorted(missing, key=lambda x: (-x[1], x[0])):
+            unmatched.append([table, value, f"{n:,}", closest(value, known)])
+    s.count("Site_Name values not in tblSite", len(total_names))
+    s.count("Rows using them", total_rows)
+    s.table("Tables checked", ["Table", "Rows", "Blank Site_Name", "Rows not matching"], overview)
+    s.table("Values not in tblSite", ["Table", "Site_Name", "Rows", "Perhaps"], unmatched)
+    s.note("A match must be exact. Columns called Site, which mostly hold short codes, "
+           "are not checked.")
+    return s
+
+
+def check_villages(sites, villages):
+    s = Section(2, "Village names")
+    known = sorted({v for _, v in villages if not blank(v)})
+    used = defaultdict(list)
+    for r in sites:
+        if not blank(r["village"]):
+            used[r["village"]].append(r)
+    def some(rows):
+        more = f" +{len(rows) - 2} more" if len(rows) > 2 else ""
+        return ", ".join(str(r["name"]) for r in rows[:2]) + more
+
+    missing = [[v, some(used[v]), closest(v, known)]
+               for v in sorted(used) if v not in set(known)]
+    unused = [v for v in known if v not in used]
+    no_village = [str(r["name"]) for r in sites if blank(r["village"])]
+    s.count("Vill_Name values not in tblVillage", len(missing))
+    s.count("Villages in tblVillage with no site", len(unused))
+    s.count("Sites with no Vill_Name", len(no_village))
+    s.table("In tblSite.Vill_Name but not in tblVillage", ["Vill_Name", "Sites", "Perhaps"], missing)
+    s.names("Sites with no Vill_Name", no_village)
+    s.names("In tblVillage but used by no site", unused)
+    return s
+
+
+def check_folders(sites, derivatives):
+    s = Section(3, "Image folders and sites")
+    images = Counter(folder for _, folder, _ in pipeline_view(derivatives))
+    by_name = defaultdict(list)
+    for r in sites:
+        if not blank(r["name"]):
+            by_name[r["name"].strip()].append(r)
+
+    bad_name, no_site, wrong_date, pictured = [], [], [], set()
+    for folder, n in sorted(images.items()):
+        match = SITE_FOLDER.match(folder)
+        if match:
+            date = "-".join(match.groups()[:3])
+            name = match.group(4).strip()
+        else:
+            date, name = None, folder.split("/")[-1].strip()
+            bad_name.append([folder, f"{n:,}", "yes" if name in by_name else "NO"])
+        if name not in by_name:
+            no_site.append([folder, f"{n:,}", closest(name, sorted(by_name))])
+            continue
+        pictured.add(name)
+        dates = {str(day_of(r["date"]) or "none") for r in by_name[name]}
+        if date and date not in dates:
+            wrong_date.append([folder, ", ".join(sorted(dates)), f"{n:,}"])
+    unpictured = [str(r["name"]) for r in sites if str(r["name"] or "").strip() not in pictured]
+    unreadable = [[r["no"], str(r["name"]), str(r["date"] or "")] for r in sites if not day_of(r["date"])]
+
+    s.count("Folders naming no site", len(no_site))
+    s.count("Folders whose date differs from Site_Date", len(wrong_date))
+    s.count("Folders not named 'date site'", len(bad_name))
+    s.count("Sites with no images", len(unpictured))
+    s.count("Sites with no readable Site_Date", len(unreadable))
+    s.note("Folders in derivatives/. The catalog matches them to sites by name alone, so a "
+           "wrong date does not stop images appearing, but a wrong name does.")
+    s.table("Folders naming no site (images not shown)", ["Folder", "Images", "Perhaps"], no_site)
+    s.table("Name matches, date does not", ["Folder", "Site_Date", "Images"], wrong_date)
+    s.table("Folders not named 'date site'", ["Folder", "Images", "Names a site"], bad_name)
+    s.table("Sites with no readable Site_Date", ["Record_No", "Site_Name", "Site_Date"], unreadable)
+    s.names("Sites with no images", unpictured)
+    return s
+
+
+def check_unique(sites, villages):
+    s = Section(4, "Names that should be unique")
+
+    def repeated(rows):
+        groups = defaultdict(list)
+        for number, value in rows:
+            if not blank(value):
+                groups[plain_name(value)].append((number, value))
+        return [[" / ".join(sorted({v for _, v in g})), ", ".join(str(n) for n, _ in g)]
+                for _, g in sorted(groups.items()) if len(g) > 1]
+
+    for title, rows in (("tblSite.Site_Name", [(r["no"], r["name"]) for r in sites]),
+                        ("tblSite.Site_Short", [(r["no"], r["short"]) for r in sites]),
+                        ("tblVillage.Village_Name", villages)):
+        found = repeated(rows)
+        s.count(f"Repeated {title}", len(found))
+        s.table(f"Repeated {title}", ["Value", "Record_No"], found)
+    for column, key in (("Site_Name", "name"), ("Site_Short", "short")):
+        empty = [f"{r['no']} {r['name'] or ''}".strip() for r in sites if blank(r[key])]
+        s.count(f"Sites with no {column}", len(empty))
+        s.names(f"Sites with no {column} (Record_No, name)", empty)
+    s.note("Names differing only in case, spaces or punctuation count as the same.")
+    return s
+
+
+def check_types(derivatives, photo_list, list_problem):
+    s = Section(5, "Image type folders")
+    loose, folders = Counter(), defaultdict(list)
+    for path, folder, parts in pipeline_view(derivatives):
+        if len(parts) > 2:
+            folders[parts[1]].append(path)
+        else:
+            loose[folder] += 1
+    skipped = sum(1 for p in derivatives if is_image(p) and "old-" in p.lower())
+    extra = sum(1 for p in derivatives if is_image(p) and p.startswith("extra_maps/"))
+
+    rows, unseen = [], 0
+    for name, paths in sorted(folders.items()):
+        if photo_list is None:
+            effect = "unknown"
+            shown = 0
+        else:
+            types = Counter(photo_list.get(p) for p in paths)
+            shown = sum(n for t, n in types.items() if t in SHOWN_TYPES)
+            parts = []
+            for kind, n in types.most_common():
+                if kind is None:
+                    parts.append(f"{n:,} not loaded")
+                elif kind in SHOWN_TYPES:
+                    parts.append(f"{n:,} shown as {kind.replace('_', ' ')}")
+                else:
+                    parts.append(f"{n:,} loaded as {kind.replace('_', ' ')}, not shown")
+            effect = "; ".join(parts)
+            unseen += len(paths) - shown
+        if name not in CATALOG_FOLDERS:
+            rows.append([name, f"{len(paths):,}", effect])
+        elif photo_list is not None and shown < len(paths):
+            rows.append([name + " (in list)", f"{len(paths):,}", effect])
+
+    s.count("Folder names not in IMAGE_TYPES", sum(1 for r in rows if not r[0].endswith("(in list)")))
+    if photo_list is not None:
+        s.count("Images in type folders that the catalog does not show", unseen)
+    s.count("Images with no type folder", sum(loose.values()))
+    s.note("Expected: " + ", ".join(CATALOG_FOLDERS) + ".")
+    if list_problem:
+        s.note(list_problem)
+    s.table("Folders not in the list, or with images not shown",
+            ["Folder", "Images", "What the pipeline does"], rows)
+    s.table("Images directly in a site folder", ["Site folder", "Images"],
+            [[k, f"{n:,}"] for k, n in sorted(loose.items())])
+    s.note(f"Skipped on purpose: {skipped:,} images in Old- folders and {extra:,} in extra_maps/.")
+    return s
+
+
+def check_trees(originals, derivatives, hidden):
+    s = Section(6, "originals/ and derivatives/")
+    matched, missing, other = set(), [], []
+    for path in originals:
+        if not is_image(path):
+            other.append(path)
+            continue
+        stem, suffix = os.path.splitext(path)
+        wanted = [path] + ([stem + ".jpg"] if suffix.lower() in MADE_AS_JPG else [])
+        found = [p for p in wanted if p in derivatives]
+        matched.update(found)
+        if not found:
+            missing.append(path)
+    orphans = [p for p in derivatives if p not in matched and is_image(p)]
+    tops = {p.split("/")[0] for p in originals}
+
+    empty = [["originals", p] for p, size in originals.items() if size == 0]
+    empty += [["derivatives", p] for p, size in derivatives.items() if size == 0]
+
+    def limited(rows, width):
+        if len(rows) <= LONG_LIST:
+            return rows
+        return rows[:LONG_LIST] + [[f"... and {len(rows) - LONG_LIST:,} more"] + [""] * (width - 1)]
+
+    by_folder = Counter(p.split("/")[0] if "/" in p else "(top level)" for p in orphans)
+    s.count("Zero-length files", len(empty))
+    s.count("Originals with no derivative", len(missing))
+    s.count("Derivatives with no original", len(orphans))
+    s.count("Files in originals/ that are not images", len(other))
+    s.count("Hidden files (not .DS_Store)", sum(len(h) for h in hidden.values()))
+    s.note(f"originals/ has {len(originals):,} files and derivatives/ has {len(derivatives):,}. "
+           "A .pdf or .tif original counts as matched by a .jpg derivative.")
+    s.table("Zero-length files", ["Tree", "File"], limited(empty, 2))
+    s.table("Originals with no derivative", ["File"], limited([[p] for p in missing], 1))
+    old = Counter(p.split("/")[0] for p in orphans if "old-" in p.lower())
+    s.table("Derivatives with no original, by site folder",
+            ["Site folder", "Files", "In Old- folders", "Folder in originals"],
+            [[k, f"{n:,}", f"{old[k]:,}", "yes" if k in tops else "NO"] for k, n in sorted(by_folder.items())])
+    s.table("Files in originals/ that are not images", ["File"], limited([[p] for p in other], 1))
+    s.table("Hidden files", ["Tree", "File"],
+            limited([[tree, p] for tree, paths in hidden.items() for p in paths], 2))
+    return s
+
+
+def check_workarounds(photo_dir, trees):
+    s = Section(7, "Folder workarounds in the pipeline")
+    rules = [(re.compile(pattern), label, effect) for pattern, label, effect in WORKAROUNDS]
+    images = {tree: [p for p in files if is_image(p)] for tree, files in trees.items()}
+
+    counts = {label: Counter() for _, label, _ in rules}
+    folders = defaultdict(set)          # folder below a tree -> trees it is in
+    for tree, paths in images.items():
+        for path in paths:
+            folder = os.path.dirname(path) + "/"
+            for pattern, label, _ in rules:
+                if pattern.search(folder):
+                    counts[label][tree] += 1
+                    folders[folder.rstrip("/")].add(tree)
+
+    # which folders to rename, by site
+    by_site = defaultdict(list)
+    for folder, found in sorted(folders.items()):
+        site, _, below = folder.partition("/")
+        if below and site not in ("missing_site_name", "extra_maps"):
+            by_site[(site, ", ".join(sorted(found)))].append(below)
+
+    derivatives = images["derivatives"]
+    root = photo_dir / "derivatives"
+
+    # Old- images: is the same file also in a folder that is loaded?
+    loaded = defaultdict(list)          # (site folder, file name) -> paths
+    for path in derivatives:
+        if "old-" not in path.lower():
+            loaded[(path.split("/")[0], os.path.basename(path).lower())].append(path)
+    old, same = Counter(), Counter()
+    for path in derivatives:
+        if "old-" in path.lower() and path.count("/") > 1:
+            kind = path.split("/")[1]
+            old[kind] += 1
+            twins = loaded[(path.split("/")[0], os.path.basename(path).lower())]
+            same[kind] += any(filecmp.cmp(root / path, root / t, shallow=False) for t in twins)
+
+    # missing_site_name/: where do these images belong?
+    dated = defaultdict(set)            # site name -> dated folders
+    names = defaultdict(set)            # dated folder -> file names
+    for paths in images.values():
+        for path in paths:
+            top = path.split("/")[0]
+            match = SITE_FOLDER.match(top)
+            if match:
+                dated[match.group(4).strip()].add(top)
+                if "old-" not in path.lower():
+                    names[top].add(os.path.basename(path).lower())
+    homeless = defaultdict(list)
+    for path in derivatives:
+        if path.startswith("missing_site_name/") and path.count("/") > 1:
+            homeless[path.split("/")[1]].append(os.path.basename(path).lower())
+    homes = []
+    for site, files in sorted(homeless.items()):
+        there = sorted(dated.get(site, ()))
+        known = set().union(*[names[f] for f in there])
+        homes.append([site, f"{len(files):,}", ", ".join(there) or "none found",
+                      f"{sum(f in known for f in files):,}"])
+
+    s.count("Folders that rely on a workaround", len(folders))
+    s.count("Images skipped in Old- folders", sum(old.values()))
+    s.count("Images under missing_site_name/", sum(len(f) for f in homeless.values()))
+    s.note("reload_sites_core.sh rewrites or skips these names. Each one should be fixed in "
+           "originals/ and derivatives/ alike: building derivatives never removes old folders. "
+           "Do not rebuild with --clean unless originals/ is complete.")
+    s.table("Workarounds in use (images affected)",
+            ["Folder", "originals", "derivatives", "What the pipeline does"],
+            [[label, f"{counts[label]['originals']:,}", f"{counts[label]['derivatives']:,}", effect]
+             for _, label, effect in rules])
+    s.table("missing_site_name/: where the images seem to belong",
+            ["Site", "Images", "Dated folder for the site", "Same file name there"], homes)
+    s.note("Where the same file name count is short, those images may exist nowhere else: "
+           "move them, do not delete them.")
+    s.table("Old- folders in derivatives/", ["Folder", "Images", "Identical copy elsewhere in the site"],
+            [[k, f"{n:,}", f"{same[k]:,}"] for k, n in sorted(old.items())])
+    s.table("Folders to rename or remove, by site", ["Site folder", "In", "Folders"],
+            [[site, found, ", ".join(below)] for (site, found), below in sorted(by_site.items())])
+    return s
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser.add_argument("photo_dir", type=Path)
+    parser.add_argument("--photo-list", type=Path)
+    parser.add_argument("--out", type=Path, default=Path("reports"))
+    args = parser.parse_args()
+    conn_string = os.environ.get("CONNECT_STRING")
+    if not conn_string:
+        sys.exit("ERROR: set CONNECT_STRING")
+
+    sites, set_aside, villages, references = read_database(conn_string)
+    sections = [check_references(sites, references), check_villages(sites, villages)]
+    header = ["MMAP validation report",
+              f"Run: {datetime.now():%Y-%m-%d %H:%M}",
+              f"Photo folders: {args.photo_dir}",
+              f"Sites checked: {len(sites)} ({set_aside} tablet records not accepted are left out)"]
+
+    trees, hidden = {}, {}
+    absent = [n for n in ("originals", "derivatives") if not (args.photo_dir / n).is_dir()]
+    if absent:
+        header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
+        sections.append(check_unique(sites, villages))
+    else:
+        for name in ("originals", "derivatives"):
+            trees[name], hidden[name] = read_tree(args.photo_dir / name)
+        photo_list, problem = None, ""
+        if args.photo_list and args.photo_list.is_file():
+            photo_list = read_photo_list(args.photo_list)
+            written = datetime.fromtimestamp(args.photo_list.stat().st_mtime)
+            problem = f"What the pipeline does is taken from {args.photo_list.name}, written {written:%Y-%m-%d %H:%M}."
+        else:
+            problem = "No photo list, so what the pipeline does with each folder is unknown."
+        sections += [check_folders(sites, trees["derivatives"]),
+                     check_unique(sites, villages),
+                     check_types(trees["derivatives"], photo_list, problem),
+                     check_trees(trees["originals"], trees["derivatives"], hidden),
+                     check_workarounds(args.photo_dir, trees)]
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, render in (("validation.md", markdown), ("validation.txt", plain_text)):
+        (args.out / name).write_text(render(header, sections), encoding="utf-8")
+    for row in summary_rows(sections):
+        print(f"{row[0]}  {row[2]:>7}  {row[1]}")
+    print(f"written: {args.out / 'validation.md'} and {args.out / 'validation.txt'}")
+
+
+if __name__ == "__main__":
+    main()

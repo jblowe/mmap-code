@@ -16,6 +16,8 @@ perl -i -pe 'if (/Site_Name/) {s/\t/_s\t/g;s/$/_s/;s/Record_No_s/id/;tr/A-Z/a-z/
 grep site_name mmap-dbsites.csv | perl -pe 's/ +/_/g' > mmap-dbsites.header.csv
 
 # make a list of the site images and prep it for solr
+# The skips and renames below are workarounds for folder names. validate_database.py
+# (WORKAROUNDS) reports the folders that need them; drop each once none does.
 find "${DERIVATIVES}" -type f | grep -v DS_Store | grep -v extra_maps > sites0.tmp
 perl -ne '
 next if /Old-/i;

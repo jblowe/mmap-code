@@ -5,6 +5,7 @@
 # Usage:
 #   ./update_mmap.sh              # the whole pipeline
 #   ./update_mmap.sh --dry-run    # only report what the tablet load would do
+#   ./update_mmap.sh --validate   # only check the data; writes reports/validation.md and .txt
 #
 # Both places are meant to update the LIVE database. To get localhost up to date,
 # restore the live database to it by hand.
@@ -38,8 +39,15 @@ fi
 # the reload scripts read it from the environment
 export CONNECT_STRING
 
+validate() {
+  python3 pipeline/validate_database.py "$PHOTO_DIR" --photo-list mmap-site-photos.csv --out reports
+}
+
 if [[ "$1" == "--dry-run" ]]; then
   ./pipeline/load_tablet_gis.sh "$GIS_DIR" "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv --dry-run
+  exit
+elif [[ "$1" == "--validate" ]]; then
+  validate
   exit
 elif [[ -n "$1" ]]; then
   echo "unknown option: $1"
@@ -60,3 +68,6 @@ time ./pipeline/reload_sites_core.sh "${PHOTO_DIR}/derivatives" >> mmap-reload-s
 
 # regenerate site catalog, but leave it in the runtime directory
 python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" > site_report.html
+
+# report inconsistencies in the data, to reports/validation.md and .txt
+validate

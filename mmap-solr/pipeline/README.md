@@ -37,6 +37,18 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
 | 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws>`. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |
 
+## Validation report
+
+The last step of the pipeline, `validate_database.py`, writes
+`reports/validation.md` and `reports/validation.txt` (not in git). It only
+reads. To run it by itself: `./update_mmap.sh --validate`.
+
+It checks site names used by other tables, village names, names that should be
+unique, how image folders match sites and `IMAGE_TYPES`, `originals/`
+against `derivatives/` on the machine it runs on, and which folders still rely
+on a workaround in `reload_sites_core.sh`. What happens to each image is
+read from `mmap-site-photos.csv`, so it is as fresh as the last sites reload.
+
 ## Running components locally (surrogates)
 
 `../update_mmap.sh` runs on a laptop too, and updates the same **live** database
