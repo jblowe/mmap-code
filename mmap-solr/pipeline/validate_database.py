@@ -15,7 +15,6 @@ Easiest to run as: ./update_mmap.sh --validate
 import argparse
 import csv
 import difflib
-import filecmp
 import os
 import sys
 import textwrap
@@ -45,7 +44,6 @@ LONG_LIST = 200
 # the workarounds in reload_sites_core.sh that make folder names fit: what the
 # folder path looks like, and what the pipeline does with it. Keep in step.
 WORKAROUNDS = [
-    (r"(?i)old-", "Old- in the path", "images skipped"),
     (r"^extra_maps/", "extra_maps/", "images skipped"),
     (r"^missing_site_name/", "missing_site_name/", "next folder down taken as the site; no date"),
     (r"Articts", "Articts", "read as Artifacts"),
@@ -125,8 +123,8 @@ def plain_text(header, sections):
 
         # a long last column is wrapped under itself
         indent = 2 + sum(widths[:-1]) + 2 * (len(widths) - 1)
-        if indent + widths[-1] > 110 and indent < 80:
-            widths[-1] = max(110 - indent, len(headers[-1]))
+        if indent + widths[-1] > 120 and indent < 100:
+            widths[-1] = max(120 - indent, 30)
         yield line(headers)
         yield line(["-" * w for w in widths])
         for row in rows:
@@ -215,20 +213,13 @@ def read_database(conn_string):
 
 
 def read_tree(root):
-    """
-    {relative path: size} of the files, the hidden files other than .DS_Store,
-    and {relative path: name on disk} where the two differ. Paths are compared
-    in one Unicode form, but on Linux a file opens only by its name on disk.
-    """
-    files, hidden, on_disk = {}, [], {}
+    """{relative path: size} of the files, and the hidden files other than .DS_Store."""
+    files, hidden = {}, []
     for folder, dirs, names in os.walk(root):
         dirs.sort()
         for name in sorted(names):
             path = os.path.join(folder, name)
-            actual = os.path.relpath(path, root).replace(os.sep, "/")
-            relative = nfc(actual)
-            if relative != actual:
-                on_disk[relative] = actual
+            relative = nfc(os.path.relpath(path, root).replace(os.sep, "/"))
             if any(part.startswith(".") for part in relative.split("/")):
                 if name != ".DS_Store":
                     hidden.append(relative)
@@ -237,7 +228,12 @@ def read_tree(root):
                 files[relative] = os.path.getsize(path)
             except OSError:
                 files[relative] = 0         # a broken link
-    return files, hidden, on_disk
+    return files, hidden
+
+
+def in_old_folder(path):
+    """Old-* folders are kept on the drive but ignored: no derivatives, no findings."""
+    return any(part.lower().startswith("old-") for part in path.split("/")[:-1])
 
 
 def is_image(path):
@@ -390,7 +386,6 @@ def check_types(derivatives, photo_list, list_problem):
             folders[parts[1]].append(path)
         else:
             loose[folder] += 1
-    skipped = sum(1 for p in derivatives if is_image(p) and "old-" in p.lower())
     extra = sum(1 for p in derivatives if is_image(p) and p.startswith("extra_maps/"))
 
     # reload_sites_core.sh lists a bag shot once if a site has it in two folders
@@ -444,7 +439,7 @@ def check_types(derivatives, photo_list, list_problem):
             ["Folder", "Images", "What the pipeline does"], rows)
     s.table("Images directly in a site folder", ["Site folder", "Images"],
             [[k, f"{n:,}"] for k, n in sorted(loose.items())])
-    s.note(f"Skipped on purpose: {skipped:,} images in Old- folders and {extra:,} in extra_maps/.")
+    s.note(f"Skipped on purpose: {extra:,} images in extra_maps/.")
     return s
 
 
@@ -482,17 +477,21 @@ def check_trees(originals, derivatives, hidden):
            "A .pdf or .tif original counts as matched by a .jpg derivative.")
     s.table("Zero-length files", ["Tree", "File"], limited(empty, 2))
     s.table("Originals with no derivative", ["File"], limited([[p] for p in missing], 1))
-    old = Counter(p.split("/")[0] for p in orphans if "old-" in p.lower())
+    below = defaultdict(set)        # site folder -> subfolders holding the extra files
+    for p in orphans:
+        parts = p.split("/")
+        below[parts[0] if len(parts) > 1 else "(top level)"].add(parts[1] if len(parts) > 2 else "(no subfolder)")
     s.table("Derivatives with no original, by site folder",
-            ["Site folder", "Files", "In Old- folders", "Folder in originals"],
-            [[k, f"{n:,}", f"{old[k]:,}", "yes" if k in tops else "NO"] for k, n in sorted(by_folder.items())])
+            ["Site folder", "Files", "Site folder in originals", "Subfolders holding them"],
+            [[k, f"{n:,}", "yes" if k in tops else "NO", ", ".join(sorted(below[k]))]
+             for k, n in sorted(by_folder.items())])
     s.table("Files in originals/ that are not images", ["File"], limited([[p] for p in other], 1))
     s.table("Hidden files", ["Tree", "File"],
             limited([[tree, p] for tree, paths in hidden.items() for p in paths], 2))
     return s
 
 
-def check_workarounds(photo_dir, trees, on_disk):
+def check_workarounds(trees):
     s = Section(7, "Folder workarounds in the pipeline")
     rules = [(re.compile(pattern), label, effect) for pattern, label, effect in WORKAROUNDS]
     images = {tree: [p for p in files if is_image(p)] for tree, files in trees.items()}
@@ -515,24 +514,6 @@ def check_workarounds(photo_dir, trees, on_disk):
             by_site[(site, ", ".join(sorted(found)))].append(below)
 
     derivatives = images["derivatives"]
-    root = photo_dir / "derivatives"
-
-    def file_at(path):
-        return root / on_disk.get(path, path)
-
-    # Old- images: is the same file also in a folder that is loaded?
-    loaded = defaultdict(list)          # (site folder, file name) -> paths
-    for path in derivatives:
-        if "old-" not in path.lower():
-            loaded[(path.split("/")[0], os.path.basename(path).lower())].append(path)
-    old, same = Counter(), Counter()
-    for path in derivatives:
-        if "old-" in path.lower() and path.count("/") > 1:
-            kind = path.split("/")[1]
-            old[kind] += 1
-            twins = loaded[(path.split("/")[0], os.path.basename(path).lower())]
-            same[kind] += any(filecmp.cmp(file_at(path), file_at(t), shallow=False) for t in twins)
-
     # missing_site_name/: where do these images belong?
     dated = defaultdict(set)            # site name -> dated folders
     names = defaultdict(set)            # dated folder -> file names
@@ -542,8 +523,7 @@ def check_workarounds(photo_dir, trees, on_disk):
             match = SITE_FOLDER.match(top)
             if match:
                 dated[match.group(4).strip()].add(top)
-                if "old-" not in path.lower():
-                    names[top].add(os.path.basename(path).lower())
+                names[top].add(os.path.basename(path).lower())
     homeless = defaultdict(list)
     for path in derivatives:
         if path.startswith("missing_site_name/") and path.count("/") > 1:
@@ -556,7 +536,6 @@ def check_workarounds(photo_dir, trees, on_disk):
                       f"{sum(f in known for f in files):,}"])
 
     s.count("Folders that rely on a workaround", len(folders))
-    s.count("Images skipped in Old- folders", sum(old.values()))
     s.count("Images under missing_site_name/", sum(len(f) for f in homeless.values()))
     s.note("reload_sites_core.sh rewrites or skips these names. Each one should be fixed in "
            "originals/ and derivatives/ alike: building derivatives never removes old folders. "
@@ -569,8 +548,6 @@ def check_workarounds(photo_dir, trees, on_disk):
             ["Site", "Images", "Dated folder for the site", "Same file name there"], homes)
     s.note("Where the same file name count is short, those images may exist nowhere else: "
            "move them, do not delete them.")
-    s.table("Old- folders in derivatives/", ["Folder", "Images", "Identical copy elsewhere in the site"],
-            [[k, f"{n:,}", f"{same[k]:,}"] for k, n in sorted(old.items())])
     s.table("Folders to rename or remove, by site", ["Site folder", "In", "Folders"],
             [[site, found, ", ".join(below)] for (site, found), below in sorted(by_site.items())])
     return s
@@ -593,14 +570,19 @@ def main():
               f"Photo folders: {args.photo_dir}",
               f"Sites checked: {len(sites)} ({set_aside} tablet records not accepted are left out)"]
 
-    trees, hidden, on_disk = {}, {}, {}
+    trees, hidden = {}, {}
     absent = [n for n in ("originals", "derivatives") if not (args.photo_dir / n).is_dir()]
     if absent:
         header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
         sections.append(check_unique(sites, villages))
     else:
+        ignored = []
         for name in ("originals", "derivatives"):
-            trees[name], hidden[name], on_disk[name] = read_tree(args.photo_dir / name)
+            files, unseen = read_tree(args.photo_dir / name)
+            trees[name] = {p: size for p, size in files.items() if not in_old_folder(p)}
+            hidden[name] = [p for p in unseen if not in_old_folder(p)]
+            ignored.append(f"{len(files) - len(trees[name]):,} in {name}/")
+        header.append(f"Old- folders are ignored: {' and '.join(ignored)}.")
         photo_list, problem = None, ""
         if args.photo_list and args.photo_list.is_file():
             photo_list = read_photo_list(args.photo_list)
@@ -612,7 +594,7 @@ def main():
                      check_unique(sites, villages),
                      check_types(trees["derivatives"], photo_list, problem),
                      check_trees(trees["originals"], trees["derivatives"], hidden),
-                     check_workarounds(args.photo_dir, trees, on_disk["derivatives"])]
+                     check_workarounds(trees)]
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name, render in (("validation.md", markdown), ("validation.txt", plain_text)):

@@ -17,6 +17,7 @@ set -x
 # - Keeps the same relative directory hierarchy under DERIVATIVES_DIR.
 # - Image files keep their original extension.
 # - PDF files: first page only, written as JPEG (.pdf -> .jpg)
+# - Folders named Old-* (any case) are skipped; existing derivatives are left alone.
 
 CLEAN=0
 DRYRUN=0
@@ -87,7 +88,7 @@ while IFS= read -r -d '' f; do
   rel="${f#${ORIGINAL_DIR}/}"
   printf '%s\n' "${rel}" >> "${LIST_FILE}"
 done < <(
-  find "${ORIGINAL_DIR}" -type f \(     -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' \
+  find "${ORIGINAL_DIR}" -mindepth 1 -type d -iname 'old-*' -prune -o -type f \(     -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' \
     -o -iname '*.tif' -o -iname '*.tiff' -o -iname '*.webp' -o -iname '*.pdf'   \) -print0
 )
 
