@@ -31,7 +31,7 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 
 | Step | Script | Notes |
 |---|---|---|
-| 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. Folders named `Old-*` are skipped, and the validation report ignores them. |
+| 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. An existing derivative is remade only if its original was written after it. Folders named `Old-*` are skipped, and the validation report ignores them. |
 | 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh FOLDER "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv [--dry-run]`. Runs `load_tablet_sites.py`; see "Tablet records" below. |
 | 3 | `reload_artifacts_core.sh` | `./pipeline/reload_artifacts_core.sh mmap`. Reads `sql-generator/solr_sql/*.sql` (see `../sql-generator/README.md` for how those are generated/maintained, and for what gets loaded). `add_analysis_fields.py` adds analysis fields to object records before they are posted. |
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
@@ -46,7 +46,8 @@ reads. To run it by itself: `./update_mmap.sh --validate`.
 It checks site names used by other tables, village names, names that should be
 unique, how image folders match sites and `IMAGE_TYPES`, `originals/`
 against `derivatives/` on the machine it runs on, and which folders still rely
-on a workaround in `reload_sites_core.sh`. What happens to each image is
+on a workaround in `reload_sites_core.sh`. A derivative with no original at the
+same path is matched by content, not file name, since cameras reuse names. What happens to each image is
 read from `mmap-site-photos.csv`, so it is as fresh as the last sites reload.
 
 ## Running components locally (surrogates)

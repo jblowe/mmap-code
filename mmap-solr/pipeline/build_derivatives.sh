@@ -17,6 +17,7 @@ set -x
 # - Keeps the same relative directory hierarchy under DERIVATIVES_DIR.
 # - Image files keep their original extension.
 # - PDF files: first page only, written as JPEG (.pdf -> .jpg)
+# - A derivative is made again only when its original was written after it.
 # - Folders named Old-* (any case) are skipped; existing derivatives are left alone.
 
 CLEAN=0
@@ -110,7 +111,10 @@ while IFS= read -r rel; do
   dest="${DERIVATIVES_DIR}/${out_rel}"
   mkdir -p "$(dirname "${dest}")"
 
-  if [[ -e "${dest}" ]]; then
+  # keep what is already made, unless the original was written after it: cameras
+  # reuse names, so a different photo can arrive at the same path. This compares
+  # the original's change time, as rclone keeps the camera's modified date.
+  if [[ -e "${dest}" && -z "$(find "${src}" -newercm "${dest}")" ]]; then
     printf '%s\n' "${dest}" >> "${RESULT_FILE}"
     continue
   fi

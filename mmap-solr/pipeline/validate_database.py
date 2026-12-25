@@ -15,6 +15,7 @@ Easiest to run as: ./update_mmap.sh --validate
 import argparse
 import csv
 import difflib
+import hashlib
 import os
 import sys
 import textwrap
@@ -212,8 +213,11 @@ def read_database(conn_string):
     return sites, set_aside, villages, references
 
 
-def read_tree(root):
-    """{relative path: size} of the files, and the hidden files other than .DS_Store."""
+def read_tree(root, on_disk=None):
+    """
+    {relative path: size} of the files, and the hidden files other than .DS_Store.
+    Paths are NFC; on_disk collects the real name of any that are stored otherwise.
+    """
     files, hidden = {}, []
     for folder, dirs, names in os.walk(root):
         dirs.sort()
@@ -224,6 +228,8 @@ def read_tree(root):
                 if name != ".DS_Store":
                     hidden.append(relative)
                 continue
+            if on_disk is not None and os.path.relpath(path, root) != relative:
+                on_disk[relative] = os.path.relpath(path, root)
             try:
                 files[relative] = os.path.getsize(path)
             except OSError:
@@ -443,7 +449,28 @@ def check_types(derivatives, photo_list, list_problem):
     return s
 
 
-def check_trees(originals, derivatives, hidden):
+def identical_files(wanted, others, root, on_disk):
+    """
+    {path in wanted: [paths in others with the same contents]}. Both are
+    {path: size}; only files whose size could match are read.
+    """
+    def digest(path):
+        try:
+            with open(os.path.join(root, on_disk.get(path, path)), "rb") as f:
+                return hashlib.md5(f.read()).hexdigest()
+        except OSError:
+            return None
+
+    sizes = {size for size in wanted.values() if size}
+    found = defaultdict(list)
+    for path, size in others.items():
+        if size in sizes:
+            found[digest(path)].append(path)
+    found.pop(None, None)
+    return {path: sorted(found.get(digest(path), ())) if size else [] for path, size in wanted.items()}
+
+
+def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
     s = Section(6, "originals/ and derivatives/")
     matched, missing, other = set(), [], []
     for path in originals:
@@ -456,8 +483,12 @@ def check_trees(originals, derivatives, hidden):
         matched.update(found)
         if not found:
             missing.append(path)
-    orphans = [p for p in derivatives if p not in matched and is_image(p)]
-    tops = {p.split("/")[0] for p in originals}
+    orphans = {p: size for p, size in derivatives.items() if p not in matched and is_image(p)}
+
+    # Names prove nothing (cameras reuse them), so compare contents
+    here = identical_files(orphans, {p: derivatives[p] for p in matched}, root, on_disk)
+    unfound = {p: size for p, size in orphans.items() if not here[p]}
+    in_old = identical_files(unfound, old_derivatives, root, on_disk)
 
     empty = [["originals", p] for p, size in originals.items() if size == 0]
     empty += [["derivatives", p] for p, size in derivatives.items() if size == 0]
@@ -467,24 +498,35 @@ def check_trees(originals, derivatives, hidden):
             return rows
         return rows[:LONG_LIST] + [[f"... and {len(rows) - LONG_LIST:,} more"] + [""] * (width - 1)]
 
-    by_folder = Counter(p.split("/")[0] if "/" in p else "(top level)" for p in orphans)
+    moved = Counter()           # (site folder, folder left behind, where the photo is now)
+    for path, copies in here.items():
+        if not copies:
+            continue
+        site = path.split("/")[0]
+        now = os.path.dirname(([c for c in copies if c.split("/")[0] == site] or copies)[0])
+        if now.startswith(site + "/"):
+            now = now[len(site) + 1:]
+        moved[(site, os.path.dirname(path)[len(site) + 1:] or "(site folder)", now)] += 1
+    nowhere = [p for p in unfound if not in_old[p]]
     s.count("Zero-length files", len(empty))
     s.count("Originals with no derivative", len(missing))
-    s.count("Derivatives with no original", len(orphans))
+    s.count("Leftover copies in derivatives/", sum(moved.values()))
+    s.count("Derivatives whose original is only under Old-", len(unfound) - len(nowhere))
+    s.count("Derivatives with no matching original", len(nowhere))
     s.count("Files in originals/ that are not images", len(other))
     s.count("Hidden files (not .DS_Store)", sum(len(h) for h in hidden.values()))
     s.note(f"originals/ has {len(originals):,} files and derivatives/ has {len(derivatives):,}. "
            "A .pdf or .tif original counts as matched by a .jpg derivative.")
     s.table("Zero-length files", ["Tree", "File"], limited(empty, 2))
     s.table("Originals with no derivative", ["File"], limited([[p] for p in missing], 1))
-    below = defaultdict(set)        # site folder -> subfolders holding the extra files
-    for p in orphans:
-        parts = p.split("/")
-        below[parts[0] if len(parts) > 1 else "(top level)"].add(parts[1] if len(parts) > 2 else "(no subfolder)")
-    s.table("Derivatives with no original, by site folder",
-            ["Site folder", "Files", "Site folder in originals", "Subfolders holding them"],
-            [[k, f"{n:,}", "yes" if k in tops else "NO", ", ".join(sorted(below[k]))]
-             for k, n in sorted(by_folder.items())])
+    s.note("A derivative with no original at the same path is compared, by content, with those "
+           "that have one. A leftover copy is identical to one of them: the photo was moved or its "
+           "folder renamed, and building derivatives never removes the old one. No matching "
+           "original means no identical copy: the original is gone, or has changed since.")
+    s.table("Derivatives with no matching original", ["Site folder", "File"],
+            limited([p.split("/", 1) if "/" in p else ["(top level)", p] for p in nowhere], 2))
+    s.table("Leftover copies, by folder", ["Site folder", "Left behind in", "Files", "Photo is now in"],
+            [[site, left, f"{n:,}", now] for (site, left, now), n in sorted(moved.items())])
     s.table("Files in originals/ that are not images", ["File"], limited([[p] for p in other], 1))
     s.table("Hidden files", ["Tree", "File"],
             limited([[tree, p] for tree, paths in hidden.items() for p in paths], 2))
@@ -576,9 +618,12 @@ def main():
         header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
         sections.append(check_unique(sites, villages))
     else:
-        ignored = []
+        ignored, on_disk, old_derivatives = [], {}, {}
         for name in ("originals", "derivatives"):
-            files, unseen = read_tree(args.photo_dir / name)
+            files, unseen = read_tree(args.photo_dir / name,
+                                      on_disk if name == "derivatives" else None)
+            if name == "derivatives":       # only to explain where other copies came from
+                old_derivatives = {p: size for p, size in files.items() if in_old_folder(p)}
             trees[name] = {p: size for p, size in files.items() if not in_old_folder(p)}
             hidden[name] = [p for p in unseen if not in_old_folder(p)]
             ignored.append(f"{len(files) - len(trees[name]):,} in {name}/")
@@ -593,7 +638,8 @@ def main():
         sections += [check_folders(sites, trees["derivatives"]),
                      check_unique(sites, villages),
                      check_types(trees["derivatives"], photo_list, problem),
-                     check_trees(trees["originals"], trees["derivatives"], hidden),
+                     check_trees(trees["originals"], trees["derivatives"], hidden, old_derivatives,
+                                 args.photo_dir / "derivatives", on_disk),
                      check_workarounds(trees)]
 
     args.out.mkdir(parents=True, exist_ok=True)
