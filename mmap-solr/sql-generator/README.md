@@ -35,7 +35,7 @@ CONNECT_STRING="postgresql://..." ./pipeline/reload_artifacts_core.sh mmap
 - Where the main table and a subtable share a column (ignoring case), the main
   table wins: the subtable's column is left out of its query.
 - Artifacts with no record in any listed subtable are loaded from the main
-  table alone, with `record_status_s` = `incomplete: no subtable record`.
+  table alone, with `record_status_s` = `incomplete` (all others are `ok`).
 - `tblPrehistoric_Metal` and `tblPrills` are not loaded for now: they have no
   columns of their own.
 - Each document is one artifact. An artifact in several listed tables keeps

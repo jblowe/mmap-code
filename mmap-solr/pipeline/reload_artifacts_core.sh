@@ -28,11 +28,11 @@ curl -S -s "http://localhost:8983/solr/${TENANT}-${CORE}/update" --data '<commit
 source pipeline/artifact_subtables.sh
 
 # artifacts with no record in any listed subtable are loaded from the main table
-# alone, and marked in record_status_s. The query is built here so that it always
-# agrees with the table list.
+# alone. record_status_s is 'incomplete' for those and 'ok' for all others. The
+# query is built here so that it always agrees with the table list.
 MAIN_ONLY="tblArtifact_Master_only"
 {
-  echo "SELECT am.*, 'incomplete: no subtable record' AS \"Record_Status\""
+  echo "SELECT am.*, 'incomplete' AS \"Record_Status\""
   echo 'FROM "tblArtifact_Master" am'
   echo 'WHERE TRUE'
   for t in "${tables[@]}"; do
@@ -88,6 +88,10 @@ do
   # clear out the existing data
   ##############################################################################
   mv d10.csv solr_data/4solr.${table}.csv
+  # every other record has a subtable record
+  if [[ ${table} != "${MAIN_ONLY}" ]]; then
+    perl -i -pe 's/$/$. == 1 ? "\trecord_status_s" : "\tok"/e' solr_data/4solr.${table}.csv
+  fi
   ##############################################################################
   # add the fields from the analysis tables
   ##############################################################################
