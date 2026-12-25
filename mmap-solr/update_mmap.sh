@@ -20,6 +20,8 @@
 cd "$(dirname "$0")" || exit 1
 
 if [[ -f /home/ubuntu/.profile ]]; then source /home/ubuntu/.profile; fi
+# cron is not a login shell, and the Postgres library is only in this venv
+if [[ -f /home/ubuntu/venv/bin/activate ]]; then source /home/ubuntu/venv/bin/activate; fi
 if [[ -f update_mmap.local ]]; then source ./update_mmap.local; fi
 
 if [[ -d /mnt/images ]]; then
