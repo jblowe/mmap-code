@@ -1,0 +1,30 @@
+name: MMAP Photo Tagger installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "photo-tagger/**"
+      - "photo-pipeline/mmap-names.toml"
+      - "mmap-solr/pipeline/generate_site_catalog.py"
+      - ".github/workflows/photo-tagger.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and test the app and installer
+        shell: powershell
+        run: ./photo-tagger/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MMAPPhotoTagger-setup
+          path: photo-tagger/installer-output/MMAPPhotoTagger-setup.exe
+          if-no-files-found: error

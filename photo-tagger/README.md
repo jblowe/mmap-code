@@ -1,0 +1,67 @@
+### photo-tagger
+
+A small desktop app for Windows 11 (it also runs on a Mac) that writes Author,
+Title (site), Subject and Date into photos.
+
+#### Using it
+
+Drop photos or folders on the window (or on the desktop shortcut). Check the
+table, then press **Save**.
+
+* **Author** shows the short name; the full name in Latin, Lao and Thai is
+  written into the photo. A **red** outline means the photo already names
+  someone else, or spells the name differently.
+* **Title** is filled from the photo if it has one; else when there was only one
+  site that day, or one within 300 m of the photo's GPS position. Otherwise
+  choose from that day's sites. An **amber** outline means the value is missing,
+  or differs from what is in the photo.
+* **Set all rows** changes every row, or only the selected ones (click a
+  filename; Shift or Ctrl for more).
+* An empty value never erases what is in a photo.
+* Before a photo is rewritten it is copied to `originals_backup` beside it. The
+  picture itself is not re-compressed.
+
+#### Site list
+
+The list is fixed when the app is built. **Import site list…** adds or updates
+dates from a CSV with `date,name` (and optionally `lat,lon`) columns; a `tblSite`
+export with `Site_Date, Site_Name, Point_Y, Point_X` also works.
+
+This repository is public, so `data/sites.csv` has no positions, and neither does
+the installer built by GitHub. **GPS suggestions work only after importing a list
+with positions**: give users `data/sites_gps.csv` privately.
+
+To update the lists from the database, then commit `data/sites.csv`:
+
+```bash
+python3 build_data.py --sites-from-db
+```
+
+Authors come from `../photo-pipeline/mmap-names.toml`; subjects from
+`IMAGE_TYPES` in `../mmap-solr/pipeline/generate_site_catalog.py`, without the
+obsolete `Misc` and `Artifacts`.
+
+#### Trying it on a Mac
+
+```bash
+./run_mac.sh
+```
+
+#### Building the Windows installer
+
+GitHub builds it (workflow *MMAP Photo Tagger installer*) on each push that
+changes the app or its lists. Download `MMAPPhotoTagger-setup` from the run's
+page under *Actions*. Or on a Windows machine with Python 3.11:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_windows.ps1
+```
+
+The installer is not code-signed, so Windows warns on first run: choose
+*More info*, then *Run anyway*.
+
+#### Tests
+
+```bash
+python3 -m unittest
+```

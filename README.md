@@ -1,7 +1,7 @@
 # mmap-code
 
 Code for the **Middle Mekong Archaeology Project (MMAP)** — managing its
-metadata, images, and search. This repository collects four
+metadata, images, and search. This repository collects five
 codebases, each in its own top-level directory:
 
 | Directory | What it is |
@@ -9,6 +9,7 @@ codebases, each in its own top-level directory:
 | [`blacklight/`](blacklight/) | Ruby on Rails / [Blacklight](https://projectblacklight.org/) web app: the public search interface over the MMAP Solr index. |
 | [`mmap-solr/`](mmap-solr/) | Shell/Python scripts to build and refresh the Solr core from the Postgres database, and to manage images and their derivatives. |
 | [`photo-pipeline/`](photo-pipeline/) | Files new field photos into the `originals` tree and fills in their metadata. |
+| [`photo-tagger/`](photo-tagger/) | A small Windows 11 desktop app for writing author, site, subject and date into photos. |
 | [`pg-editor/`](pg-editor/) | A small Flask web app for browsing and editing the MMAP Postgres tables directly in the browser. |
 
 Each directory has its own README with setup and usage details.
