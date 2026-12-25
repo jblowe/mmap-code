@@ -57,6 +57,16 @@ page under *Actions*. Or on a Windows machine with Python 3.11:
 powershell -ExecutionPolicy Bypass -File build_windows.ps1
 ```
 
+To let people download it without signing in to GitHub, publish it as a release:
+*Actions*, *MMAP Photo Tagger installer*, *Run workflow* on `main`, or
+
+```bash
+gh workflow run photo-tagger.yml
+```
+
+The public link, which each later publish replaces, is
+<https://github.com/jblowe/mmap-code/releases/download/photo-tagger-latest/MMAPPhotoTagger-setup.exe>
+
 The installer is not code-signed, so Windows warns on first run: choose
 *More info*, then *Run anyway*.
 

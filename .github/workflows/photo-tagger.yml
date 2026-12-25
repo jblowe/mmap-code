@@ -28,3 +28,26 @@ jobs:
           name: MMAPPhotoTagger-setup
           path: photo-tagger/installer-output/MMAPPhotoTagger-setup.exe
           if-no-files-found: error
+
+  # A release can be downloaded without signing in to GitHub, so it is published
+  # only when the workflow is started by hand.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: photo-tagger-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MMAPPhotoTagger-setup
+      - name: Publish the installer
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "MMAP Photo Tagger" --notes ""
+          gh release upload "$TAG" MMAPPhotoTagger-setup.exe --clobber
+          gh release edit "$TAG" --notes "Windows 11 installer, built from $GITHUB_SHA. If Windows warns, choose More info, then Run anyway."
