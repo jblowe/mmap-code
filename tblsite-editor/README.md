@@ -57,4 +57,4 @@ TBLSITE_TEST_DB=tblsite_editor_test pytest
 - Edits reach the public site catalog only after `mmap-solr/update_mmap.sh` runs.
 - Run it as a single process: sign-ins are held in memory.
 - To run it on a server, see [DEPLOY.md](DEPLOY.md).
-- Colors and logo follow `infrared/configs/mmap-artifacts.toml`.
+- Colors follow `infrared/configs/mmap-artifacts.toml`; the logo and favicon are copies of those in `pg-editor/static/img/`.

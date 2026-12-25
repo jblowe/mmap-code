@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Sites{% endblock %} - tblsite-editor</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
-  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
 </head>
 <body>
 <header>
   <a class="brand" href="{{ url_for('sites') if user else url_for('login') }}">
-    <img src="{{ url_for('static', filename='logo.png') }}" alt="">
+    <img src="{{ url_for('static', filename='mmap-logo-small.svg') }}" alt="">
     <span>Middle Mekong Archaeology Project <small>Site editor</small></span>
   </a>
   {% if user %}<span class="where">{{ user }} on <strong>{{ server }}</strong></span>
