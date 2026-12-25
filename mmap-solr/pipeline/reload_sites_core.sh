@@ -19,11 +19,11 @@ grep site_name mmap-dbsites.csv | perl -pe 's/ +/_/g' > mmap-dbsites.header.csv
 # The skips and renames below are workarounds for folder names. validate_database.py
 # (WORKAROUNDS) reports the folders that need them; drop each once none does.
 find "${DERIVATIVES}" -type f | grep -v DS_Store | grep -v extra_maps > sites0.tmp
-perl -ne '
+DERIVATIVES="${DERIVATIVES}" perl -ne '
 next if /Old-/i;
 chomp ;
 s#^.*?/derivatives/##;
-print;print "\t";
+$path = $_;
 s/Articts/Artifacts/;
 s/General [Vv]/General_v/;
 s/Action-process/Action_process/i;
@@ -36,12 +36,15 @@ s#(Artifacts\t)?Studio Artifacts shot#Studio_artifact_shot#i;
 s#(Artifacts\t)?Studio Individual +Shot Art#Studio_artifact_shot#i;
 s#(Artifacts\t)?Studio Bag Shot Artifact#Studio_bag_shot#i;
 s#(Artifacts\t)?Studio Bag Shot Art#Studio_bag_shot#i;
-s#(Artifacts\t)?Studio Bag shot#Artifacts_bag_shot#i;
+s#(Artifacts\t)?Studio Bag shot#Studio_bag_shot#i;
 s#(Artifacts\t)?In situ Artifacts?#Artifacts_on_site#i;
 s#Artifacts +on site#Artifacts_on_site#i;
 s#Artifacts in situ#Artifacts_on_site#i;
+# some sites have the same bag shots in two folders: list each only once
+@f = split /\t/;
+next if $f[2] eq "Studio_bag_shot" and $seen{join "\t", $f[1], $f[-1], -s "$ENV{DERIVATIVES}/$path"}++;
 # skip directories whose resolved names contain blanks
-print "$_\n";' \
+print "$path\t$_\n";' \
 sites0.tmp > sites1.tmp
 perl -ne '@x=split/\t/;print if (@x[3] =~ / /)' sites1.tmp | cut -f1 | perl -pe 's#(.*)\/.*#\1#' | uniq
 

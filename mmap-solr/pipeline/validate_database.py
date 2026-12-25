@@ -55,7 +55,7 @@ WORKAROUNDS = [
     (r"(?i)Studio Individual +Shot Art", "Studio Individual Shot Art", "read as Studio artifact shot"),
     (r"(?i)Studio Bag Shot Art", "Studio Bag Shot Art, ... Artifact", "read as Studio bag shot"),
     (r"(?i)Studio Bag shot(?! Art)", "Studio Bag shot",
-     "read as Artifacts bag shot, which the catalog does not show"),
+     "read as Studio bag shot"),
     (r"(?i)Artifacts/(Studio (Artifacts shot|Individual +Shot Art|Bag shot)|In situ Artifact)",
      "studio or in situ folder inside Artifacts/", "the Artifacts/ level is dropped"),
     (r"(?i)In situ Artifacts?|Artifacts in situ|Artifacts {2,}on site",
@@ -215,13 +215,20 @@ def read_database(conn_string):
 
 
 def read_tree(root):
-    """{relative path: size} of the files, and the hidden files other than .DS_Store."""
-    files, hidden = {}, []
+    """
+    {relative path: size} of the files, the hidden files other than .DS_Store,
+    and {relative path: name on disk} where the two differ. Paths are compared
+    in one Unicode form, but on Linux a file opens only by its name on disk.
+    """
+    files, hidden, on_disk = {}, [], {}
     for folder, dirs, names in os.walk(root):
         dirs.sort()
         for name in sorted(names):
             path = os.path.join(folder, name)
-            relative = nfc(os.path.relpath(path, root).replace(os.sep, "/"))
+            actual = os.path.relpath(path, root).replace(os.sep, "/")
+            relative = nfc(actual)
+            if relative != actual:
+                on_disk[relative] = actual
             if any(part.startswith(".") for part in relative.split("/")):
                 if name != ".DS_Store":
                     hidden.append(relative)
@@ -230,7 +237,7 @@ def read_tree(root):
                 files[relative] = os.path.getsize(path)
             except OSError:
                 files[relative] = 0         # a broken link
-    return files, hidden
+    return files, hidden, on_disk
 
 
 def is_image(path):
@@ -386,17 +393,34 @@ def check_types(derivatives, photo_list, list_problem):
     skipped = sum(1 for p in derivatives if is_image(p) and "old-" in p.lower())
     extra = sum(1 for p in derivatives if is_image(p) and p.startswith("extra_maps/"))
 
+    # reload_sites_core.sh lists a bag shot once if a site has it in two folders
+    def identity(path):
+        parts = path.split("/")
+        match = SITE_FOLDER.match(parts[0])
+        site = parts[1] if parts[0] == "missing_site_name" else match.group(4) if match else parts[0]
+        return site.strip(), parts[-1], derivatives[path]
+
+    bag_shots = {identity(p) for p, t in (photo_list or {}).items()
+                 if t == "Studio_bag_shot" and p in derivatives}
+
+    def kind_of(path):
+        if path not in photo_list and identity(path) in bag_shots:
+            return "copy"
+        return photo_list.get(path)
+
     rows, unseen = [], 0
     for name, paths in sorted(folders.items()):
         if photo_list is None:
             effect = "unknown"
             shown = 0
         else:
-            types = Counter(photo_list.get(p) for p in paths)
-            shown = sum(n for t, n in types.items() if t in SHOWN_TYPES)
+            types = Counter(kind_of(p) for p in paths)
+            shown = sum(n for t, n in types.items() if t in SHOWN_TYPES or t == "copy")
             parts = []
             for kind, n in types.most_common():
-                if kind is None:
+                if kind == "copy":
+                    parts.append(f"{n:,} copies of bag shots shown once")
+                elif kind is None:
                     parts.append(f"{n:,} not loaded")
                 elif kind in SHOWN_TYPES:
                     parts.append(f"{n:,} shown as {kind.replace('_', ' ')}")
@@ -468,7 +492,7 @@ def check_trees(originals, derivatives, hidden):
     return s
 
 
-def check_workarounds(photo_dir, trees):
+def check_workarounds(photo_dir, trees, on_disk):
     s = Section(7, "Folder workarounds in the pipeline")
     rules = [(re.compile(pattern), label, effect) for pattern, label, effect in WORKAROUNDS]
     images = {tree: [p for p in files if is_image(p)] for tree, files in trees.items()}
@@ -493,6 +517,9 @@ def check_workarounds(photo_dir, trees):
     derivatives = images["derivatives"]
     root = photo_dir / "derivatives"
 
+    def file_at(path):
+        return root / on_disk.get(path, path)
+
     # Old- images: is the same file also in a folder that is loaded?
     loaded = defaultdict(list)          # (site folder, file name) -> paths
     for path in derivatives:
@@ -504,7 +531,7 @@ def check_workarounds(photo_dir, trees):
             kind = path.split("/")[1]
             old[kind] += 1
             twins = loaded[(path.split("/")[0], os.path.basename(path).lower())]
-            same[kind] += any(filecmp.cmp(root / path, root / t, shallow=False) for t in twins)
+            same[kind] += any(filecmp.cmp(file_at(path), file_at(t), shallow=False) for t in twins)
 
     # missing_site_name/: where do these images belong?
     dated = defaultdict(set)            # site name -> dated folders
@@ -566,14 +593,14 @@ def main():
               f"Photo folders: {args.photo_dir}",
               f"Sites checked: {len(sites)} ({set_aside} tablet records not accepted are left out)"]
 
-    trees, hidden = {}, {}
+    trees, hidden, on_disk = {}, {}, {}
     absent = [n for n in ("originals", "derivatives") if not (args.photo_dir / n).is_dir()]
     if absent:
         header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
         sections.append(check_unique(sites, villages))
     else:
         for name in ("originals", "derivatives"):
-            trees[name], hidden[name] = read_tree(args.photo_dir / name)
+            trees[name], hidden[name], on_disk[name] = read_tree(args.photo_dir / name)
         photo_list, problem = None, ""
         if args.photo_list and args.photo_list.is_file():
             photo_list = read_photo_list(args.photo_list)
@@ -585,11 +612,11 @@ def main():
                      check_unique(sites, villages),
                      check_types(trees["derivatives"], photo_list, problem),
                      check_trees(trees["originals"], trees["derivatives"], hidden),
-                     check_workarounds(args.photo_dir, trees)]
+                     check_workarounds(args.photo_dir, trees, on_disk["derivatives"])]
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name, render in (("validation.md", markdown), ("validation.txt", plain_text)):
-        (args.out / name).write_text(render(header, sections), encoding="utf-8")
+        (args.out / name).write_text(render(header, sections), encoding="utf-8", errors="replace")
     for row in summary_rows(sections):
         print(f"{row[0]}  {row[2]:>7}  {row[1]}")
     print(f"written: {args.out / 'validation.md'} and {args.out / 'validation.txt'}")
