@@ -59,6 +59,9 @@ fi
 # update derivatives
 time ./pipeline/build_derivatives.sh "${PHOTO_DIR}/originals" "${PHOTO_DIR}/derivatives" >> mmap-derivatives.txt 2>&1
 
+# move aside derivatives left behind by moved or renamed originals
+time python3 pipeline/clean_derivatives.py "${PHOTO_DIR}" >> mmap-derivatives.txt 2>&1
+
 # load tablet records into postgres, one export file at a time
 time ./pipeline/load_tablet_gis.sh "$GIS_DIR" "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv 2>&1 | tee -a mmap-loadpostgres.txt
 

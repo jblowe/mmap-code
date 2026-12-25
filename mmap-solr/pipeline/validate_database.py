@@ -317,13 +317,34 @@ def check_villages(sites, villages):
     return s
 
 
-def check_folders(sites, derivatives):
+def suggested_folder(name, by_name, dated):
+    """A 'date site' name for a folder that is not named that way, and where it came from."""
+    note = ""
+    if name not in by_name:
+        name = closest(name, sorted(by_name))
+        if not name:
+            return "", "no site of that name"
+        note = "; spelling changed, please check"
+    if dated.get(name):
+        return " or ".join(sorted(dated[name])), "folder already there" + note
+    days = sorted({day_of(r["date"]) for r in by_name[name] if day_of(r["date"])})
+    if not days:
+        return "", "no Site_Date" + note
+    return " or ".join(f"{day:%Y_%m_%d} {name}" for day in days), "Site_Date" + note
+
+
+def check_folders(sites, derivatives, originals):
     s = Section(3, "Image folders and sites")
     images = Counter(folder for _, folder, _ in pipeline_view(derivatives))
     by_name = defaultdict(list)
     for r in sites:
         if not blank(r["name"]):
             by_name[r["name"].strip()].append(r)
+    dated = defaultdict(set)            # site name -> its 'date site' folders in originals/
+    for path in originals:
+        match = SITE_FOLDER.match(path.split("/")[0])
+        if match and "/" in path:
+            dated[match.group(4).strip()].add(path.split("/")[0])
 
     bad_name, no_site, wrong_date, pictured = [], [], [], set()
     for folder, n in sorted(images.items()):
@@ -333,7 +354,7 @@ def check_folders(sites, derivatives):
             name = match.group(4).strip()
         else:
             date, name = None, folder.split("/")[-1].strip()
-            bad_name.append([folder, f"{n:,}", "yes" if name in by_name else "NO"])
+            bad_name.append([folder, f"{n:,}", *suggested_folder(name, by_name, dated)])
         if name not in by_name:
             no_site.append([folder, f"{n:,}", closest(name, sorted(by_name))])
             continue
@@ -353,7 +374,7 @@ def check_folders(sites, derivatives):
            "wrong date does not stop images appearing, but a wrong name does.")
     s.table("Folders naming no site (images not shown)", ["Folder", "Images", "Perhaps"], no_site)
     s.table("Name matches, date does not", ["Folder", "Site_Date", "Images"], wrong_date)
-    s.table("Folders not named 'date site'", ["Folder", "Images", "Names a site"], bad_name)
+    s.table("Folders not named 'date site'", ["Folder", "Images", "Suggested name", "From"], bad_name)
     s.table("Sites with no readable Site_Date", ["Record_No", "Site_Name", "Site_Date"], unreadable)
     s.names("Sites with no images", unpictured)
     return s
@@ -470,9 +491,12 @@ def identical_files(wanted, others, root, on_disk):
     return {path: sorted(found.get(digest(path), ())) if size else [] for path, size in wanted.items()}
 
 
-def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
-    s = Section(6, "originals/ and derivatives/")
-    matched, missing, other = set(), [], []
+def match_originals(originals, derivatives):
+    """
+    Pairs the two trees by path: {derivative: its original}, the originals with
+    no derivative, and the originals that are not images.
+    """
+    matched, missing, other = {}, [], []
     for path in originals:
         if not is_image(path):
             other.append(path)
@@ -480,13 +504,21 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
         stem, suffix = os.path.splitext(path)
         wanted = [path] + ([stem + ".jpg"] if suffix.lower() in MADE_AS_JPG else [])
         found = [p for p in wanted if p in derivatives]
-        matched.update(found)
+        matched.update((p, path) for p in found)
         if not found:
             missing.append(path)
+    return matched, missing, other
+
+
+def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
+    s = Section(6, "originals/ and derivatives/")
+    matched, missing, other = match_originals(originals, derivatives)
     orphans = {p: size for p, size in derivatives.items() if p not in matched and is_image(p)}
 
     # Names prove nothing (cameras reuse them), so compare contents
-    here = identical_files(orphans, {p: derivatives[p] for p in matched}, root, on_disk)
+    # a twin in extra_maps/ does not count: the catalog never shows that folder
+    here = identical_files(orphans, {p: derivatives[p] for p in matched if not p.startswith("extra_maps/")},
+                           root, on_disk)
     unfound = {p: size for p, size in orphans.items() if not here[p]}
     in_old = identical_files(unfound, old_derivatives, root, on_disk)
 
@@ -498,19 +530,12 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
             return rows
         return rows[:LONG_LIST] + [[f"... and {len(rows) - LONG_LIST:,} more"] + [""] * (width - 1)]
 
-    moved = Counter()           # (site folder, folder left behind, where the photo is now)
-    for path, copies in here.items():
-        if not copies:
-            continue
-        site = path.split("/")[0]
-        now = os.path.dirname(([c for c in copies if c.split("/")[0] == site] or copies)[0])
-        if now.startswith(site + "/"):
-            now = now[len(site) + 1:]
-        moved[(site, os.path.dirname(path)[len(site) + 1:] or "(site folder)", now)] += 1
+    moved = {p: copies for p, copies in here.items() if copies}     # the leftover copies
+    elsewhere = sum(all(c.split("/")[0] != p.split("/")[0] for c in copies) for p, copies in moved.items())
     nowhere = [p for p in unfound if not in_old[p]]
     s.count("Zero-length files", len(empty))
     s.count("Originals with no derivative", len(missing))
-    s.count("Leftover copies in derivatives/", sum(moved.values()))
+    s.count("Leftover copies in derivatives/", len(moved))
     s.count("Derivatives whose original is only under Old-", len(unfound) - len(nowhere))
     s.count("Derivatives with no matching original", len(nowhere))
     s.count("Files in originals/ that are not images", len(other))
@@ -521,12 +546,15 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
     s.table("Originals with no derivative", ["File"], limited([[p] for p in missing], 1))
     s.note("A derivative with no original at the same path is compared, by content, with those "
            "that have one. A leftover copy is identical to one of them: the photo was moved or its "
-           "folder renamed, and building derivatives never removes the old one. No matching "
+           "folder renamed. The pipeline moves these to derivatives-removed/. No matching "
            "original means no identical copy: the original is gone, or has changed since.")
     s.table("Derivatives with no matching original", ["Site folder", "File"],
             limited([p.split("/", 1) if "/" in p else ["(top level)", p] for p in nowhere], 2))
-    s.table("Leftover copies, by folder", ["Site folder", "Left behind in", "Files", "Photo is now in"],
-            [[site, left, f"{n:,}", now] for (site, left, now), n in sorted(moved.items())])
+    s.table("Leftover copies", ["What", "Count"], [
+        ["Files", f"{len(moved):,}"],
+        ["Folders they are in", f"{len({os.path.dirname(p) for p in moved}):,}"],
+        ["Site folders", f"{len({p.split('/')[0] for p in moved}):,}"],
+        ["Files whose photo is now under another site folder", f"{elsewhere:,}"]] if moved else [])
     s.table("Files in originals/ that are not images", ["File"], limited([[p] for p in other], 1))
     s.table("Hidden files", ["Tree", "File"],
             limited([[tree, p] for tree, paths in hidden.items() for p in paths], 2))
@@ -580,7 +608,7 @@ def check_workarounds(trees):
     s.count("Folders that rely on a workaround", len(folders))
     s.count("Images under missing_site_name/", sum(len(f) for f in homeless.values()))
     s.note("reload_sites_core.sh rewrites or skips these names. Each one should be fixed in "
-           "originals/ and derivatives/ alike: building derivatives never removes old folders. "
+           "originals/; the pipeline then remakes the derivatives and moves the old copies aside. "
            "Do not rebuild with --clean unless originals/ is complete.")
     s.table("Workarounds in use (images affected)",
             ["Folder", "originals", "derivatives", "What the pipeline does"],
@@ -635,7 +663,7 @@ def main():
             problem = f"What the pipeline does is taken from {args.photo_list.name}, written {written:%Y-%m-%d %H:%M}."
         else:
             problem = "No photo list, so what the pipeline does with each folder is unknown."
-        sections += [check_folders(sites, trees["derivatives"]),
+        sections += [check_folders(sites, trees["derivatives"], trees["originals"]),
                      check_unique(sites, villages),
                      check_types(trees["derivatives"], photo_list, problem),
                      check_trees(trees["originals"], trees["derivatives"], hidden, old_derivatives,

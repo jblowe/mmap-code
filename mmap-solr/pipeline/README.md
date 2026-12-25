@@ -2,7 +2,8 @@
 
 Nightly job (run from EC2, orchestrated by `../update_mmap.sh`) that:
 
-1. Builds photo derivatives (thumbnails) from originals.
+1. Builds photo derivatives (thumbnails) from originals, and moves aside the
+   ones left behind when originals are moved or renamed.
 2. Loads new tablet GIS survey CSVs into the Postgres `tblSite` table.
 3. Reloads the `mmap-artifacts` Solr core from Postgres.
 4. Reloads the `mmap-sites` Solr core from Postgres + the derivative photos.
@@ -32,6 +33,7 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | Step | Script | Notes |
 |---|---|---|
 | 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. An existing derivative is remade only if its original was written after it. Folders named `Old-*` are skipped, and the validation report ignores them. |
+| 1a | `clean_derivatives.py` | `python3 pipeline/clean_derivatives.py PHOTO_DIR [--dry-run]`. Moves a derivative to `PHOTO_DIR/derivatives-removed/` when it has no original at its path but is identical to a derivative that has one. Nothing is deleted. To undo, move it back. |
 | 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh FOLDER "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv [--dry-run]`. Runs `load_tablet_sites.py`; see "Tablet records" below. |
 | 3 | `reload_artifacts_core.sh` | `./pipeline/reload_artifacts_core.sh mmap`. Reads `sql-generator/solr_sql/*.sql` (see `../sql-generator/README.md` for how those are generated/maintained, and for what gets loaded). `add_analysis_fields.py` adds analysis fields to object records before they are posted. |
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
