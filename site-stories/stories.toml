@@ -209,6 +209,59 @@ ethnic_group = "Lao, Khmu"
 households = 39
 population = 202
 
+[[village]]
+name = "Ban Huay Kang"
+lo = ["ຫ້ວຍກາງ"]
+ethnic_group = "Khmu"
+households = 78
+population = 380
+
+[[village]]
+name = "Ban Khok Han"
+lo = ["ຄົກຫັນ"]
+ethnic_group = "Lao, Khmu, Hmong"
+households = 102
+
+[[village]]
+name = "Ban Fai"
+lo = ["ຝາຍ"]
+ethnic_group = "Lao Lue"
+households = 60
+
+[[village]]
+name = "Ban Lat Kok"
+lo = ["ລາດກອກ"]
+ethnic_group = "Lao, Khmu"
+households = 105
+population = 503
+
+[[village]]
+name = "Ban Pak Chaek"
+lo = ["ປາກແຈກ"]
+ethnic_group = "Lao Lue, Khmu"
+households = 71
+
+[[village]]
+name = "Ban Hat Soua"
+lo = ["ຫາດຊວາ"]
+ethnic_group = "Lao Lue, Khmu"
+households = 93
+population = 380
+
+[[village]]
+name = "Ban Huay Lueang"
+lo = ["ຫ້ວຍເຫຼືອງ"]
+ethnic_group = "Khmu, Hmong"
+households = 89
+population = 528
+
+[[village]]
+name = "Ban Huay Lo"
+lo = ["ຫ້ວຍໂລ"]
+ethnic_group = "Lao, Lao Lue"
+households = 220
+population = 1984
+
 # [[story]] is needed only when the defaults are wrong. `key` is the filename
 # without ".docx", "bilingle" and "_jw". Defaults: sites = [key]; village read
 # from the informant line or the top of the document.
@@ -325,3 +378,35 @@ sites = ["Tham Tam Yoi Upper", "Tham Tam Yoi Lower"]
 [[story]]
 key = "ບ້ານໜອງຄໍາ"
 sites = ["Mai Family Rice Field"]
+
+[[story]]
+key = "ບ້ານຫ້ວຍກາງ"
+sites = []
+
+[[story]]
+key = "ບ້ານຄົກຫັນ"
+sites = ["Ban Khok Han Kiln"]
+
+[[story]]
+key = "ບ້ານຝາຍ"
+sites = []
+
+[[story]]
+key = "ບ້ານລາດກອກ"
+sites = []
+
+[[story]]
+key = "ບ້ານປາກແຈກ"
+sites = ["Tham Huay Phou"]
+
+[[story]]
+key = "ບ້ານຫາດຊວາ"
+sites = []
+
+[[story]]
+key = "ບ້ານຫ້ວຍເຫຼືອງ"
+sites = []
+
+[[story]]
+key = "ບ້ານຫ້ວຍໂລ"
+sites = []
