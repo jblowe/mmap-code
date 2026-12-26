@@ -21,6 +21,38 @@
   });
 })();
 
+// A story: Lao and English boxes in a row grow together; warn before losing edits.
+(function () {
+  var form = document.getElementById("story-form");
+  if (!form) return;
+  var list = sessionStorage.getItem("list:" + document.getElementById("steps-db").dataset.db);
+  if (list) document.getElementById("back").href = list;
+
+  function fit(row) {
+    var boxes = Array.from(row.querySelectorAll("textarea"));
+    var y = window.scrollY;
+    boxes.forEach(function (b) { b.style.height = "auto"; });
+    var h = Math.max.apply(null, boxes.map(function (b) { return b.scrollHeight; })) + 2;
+    boxes.forEach(function (b) { b.style.height = h + "px"; });
+    window.scrollTo(window.scrollX, y);
+  }
+  function fitAll() {
+    form.querySelectorAll("tbody tr:not(.part)").forEach(fit);
+  }
+  fitAll();
+  window.addEventListener("resize", fitAll);
+
+  var dirty = form.dataset.dirty === "true";
+  form.addEventListener("input", function (e) {
+    dirty = true;
+    if (e.target.tagName === "TEXTAREA") fit(e.target.closest("tr"));
+  });
+  form.addEventListener("submit", function () { dirty = false; });
+  window.addEventListener("beforeunload", function (e) {
+    if (dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+})();
+
 // The list: sort in the page, and remember the order for Previous and Next.
 (function () {
   var table = document.getElementById("site-list");

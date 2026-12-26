@@ -15,7 +15,7 @@
 <table id="site-list" data-db="{{ server }}">
   <thead><tr>
     {% for heading, kind in [("No.", "number"), ("Site name", "text"), ("Short ID", "text"), ("Village", "text"),
-                             ("District", "text"), ("Recorded", "text"), ("Status", "text")] %}
+                             ("District", "text"), ("Recorded", "text"), ("Story", "text"), ("Status", "text")] %}
       <th data-kind="{{ kind }}"><button type="button">{{ heading }}</button></th>
     {% endfor %}
   </tr></thead>
@@ -26,9 +26,11 @@
       <td><a href="{{ url_for('site', record_no=r.Record_No) }}">{{ r.Site_Name or "(no name)" }}</a></td>
       <td>{{ r.Site_Short or "" }}</td><td>{{ r.Vill_Name or "" }}</td><td>{{ r.district or "" }}</td>
       <td data-sort="{{ date_key(r.Site_Date) }}">{{ iso_date(r.Site_Date) }}</td>
+      {% set told = stories.get(r.Record_No, []) %}
+      <td data-sort="{{ 'story' if told else '' }}">{% for n in told %}<a href="{{ url_for('story', story_id=n) }}">story</a> {% endfor %}</td>
       <td>{% if r.Load_Status %}<span class="mark">{{ r.Load_Status }}</span>{% endif %}</td>
     </tr>
-  {% else %}<tr><td colspan="7" class="muted">No sites found.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="8" class="muted">No sites found.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>

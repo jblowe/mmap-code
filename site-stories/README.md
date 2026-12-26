@@ -27,7 +27,8 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
   December 2026 (settlement history, archaeological sites, sites surveyed, evidence).
 - **Truncates and reloads** `tblStories`, `tblParticipants`, `tblStoryParticipants` and
   `tblStorySites` in one transaction. Edits made to these tables by hand are lost: change the
-  documents or the files below. IDs can differ between runs.
+  documents or the files below.
+  This includes corrections made in `../tblsite-editor`, which edits `tblStories` directly. IDs can differ between runs.
 - Adds villages listed in `stories.toml` that are missing from `tblVillage` (never removes or
   updates one). Added rows have a `Comments` value starting "Added by site-stories import".
 - Writes, in `output/` (gitignored): one JSON file per story, and

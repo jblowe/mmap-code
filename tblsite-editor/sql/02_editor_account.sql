@@ -5,4 +5,9 @@ BEGIN;
 GRANT USAGE ON SCHEMA public TO :"editor";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "tblSite" TO :"editor";
 GRANT SELECT, INSERT ON "tblSite_history" TO :"editor";
+-- The village stories (loaded by ../site-stories): read and correct, not add or delete.
+SELECT format('GRANT SELECT, UPDATE ON %s TO %I', t, :'editor')
+  FROM unnest(ARRAY['"tblStories"', '"tblStorySites"', '"tblStoryParticipants"', '"tblParticipants"']) AS t
+ WHERE to_regclass(t) IS NOT NULL
+\gexec
 COMMIT;

@@ -11,6 +11,15 @@ TABLE = sql.Identifier("tblSite")
 HISTORY = sql.Identifier("tblSite_history")
 KEY = "Record_No"
 MARKS = ("new", "duplicate")            # what the Accept button clears
+STORIES = sql.Identifier("tblStories")
+# tblStories columns that come in pairs: <name>_Lo and <name>_En
+STORY_PARTS = [("Village_Name", "Village"), ("Title", "Title"),
+               ("History_Settlement", "History of settlement"),
+               ("History_Modifications", "Modifications over time"),
+               ("Chance_Finds", "Chance finds"), ("Observations", "Observations"),
+               ("Archaeological_Sites", "Archaeological sites"),
+               ("Surveyed_Sites", "Sites surveyed"),
+               ("Archaeological_Evidence", "Archaeological evidence")]
 LAOS_NOW = "date_trunc('second', now() AT TIME ZONE 'Asia/Vientiane')"
 
 
@@ -48,7 +57,13 @@ def describe(cur):
     cur.execute("""SELECT tgname FROM pg_trigger
                    WHERE tgrelid = to_regclass('"tblSite"') AND tgenabled <> 'D'""")
     triggers = {r["tgname"] for r in cur.fetchall()}
+    # the stories are optional too, and not every user may read them
+    cur.execute("""SELECT coalesce(has_table_privilege(to_regclass('"tblStories"'), 'SELECT'), false)
+                          AND coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false)
+                          AS ok""")
+    stories = cur.fetchone()["ok"]
     return {
+        "stories": stories,
         "columns": columns,
         "history": "old_row" in history,
         "who": "changed_by" in history,
@@ -83,6 +98,36 @@ def list_sites(cur, info, q="", district="", status=""):
     cur.execute(sql.SQL("SELECT {} FROM {} {} ORDER BY {}").format(
         sql.SQL(", ").join(map(sql.Identifier, shown)), TABLE, clause, by_name(info)), args)
     return cur.fetchall()
+
+
+def story_links(cur, info):
+    """{site Record_No: [Story_ID, ...]}"""
+    if not info["stories"]:
+        return {}
+    cur.execute('SELECT "Site_Record_No" AS site, "Story_ID" AS story FROM "tblStorySites" ORDER BY 1, 2')
+    links = {}
+    for row in cur.fetchall():
+        links.setdefault(row["site"], []).append(row["story"])
+    return links
+
+
+def get_story(cur, story_id, lock=False):
+    cur.execute(sql.SQL('SELECT xmin::text AS "_version", * FROM {} WHERE "Story_ID" = %s {}').format(
+        STORIES, sql.SQL("FOR UPDATE" if lock else "")), (story_id,))
+    row = cur.fetchone()
+    if row is None:
+        return None, None
+    return row, row.pop("_version")
+
+
+def update_story(cur, story_id, version, changes):
+    row, current = get_story(cur, story_id, lock=True)
+    if row is None or current != version:
+        raise Conflict()
+    if changes:
+        sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes]
+        cur.execute(sql.SQL('UPDATE {} SET {} WHERE "Story_ID" = %s').format(
+            STORIES, sql.SQL(", ").join(sets)), list(changes.values()) + [story_id])
 
 
 def by_name(info):

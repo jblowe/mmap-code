@@ -27,7 +27,8 @@ ALTER TABLE "tblStories"
   ADD COLUMN IF NOT EXISTS "Surveyed_Sites_Lo"          text,
   ADD COLUMN IF NOT EXISTS "Archaeological_Evidence_En" text,
   ADD COLUMN IF NOT EXISTS "Archaeological_Evidence_Lo" text,
-  ADD COLUMN IF NOT EXISTS "Translation_Note"           text;
+  ADD COLUMN IF NOT EXISTS "Translation_Note"           text,
+  ADD COLUMN IF NOT EXISTS "Reviewed"                   boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS "tblParticipants" (
   "Participant_ID" integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   "Honorific_En"   text, "Honorific_Lo"  text,

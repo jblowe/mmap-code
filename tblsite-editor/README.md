@@ -19,6 +19,20 @@ Without settings, only `mmap` on this computer is offered. To add others, copy
 it). Restart the app. The database server must also accept connections from the
 machine running the app.
 
+## Stories
+
+A site with a village interview has a "story" link in the list. It opens the Lao
+and English text side by side. Tick **Reviewed** when both texts are approved.
+The tick needs one column, added once per database:
+
+```bash
+psql -d mmap -f sql/03_story_reviewed.sql
+```
+
+Story edits have no history: saving overwrites for good. And
+`../site-stories/import_stories.py` empties and reloads the story tables, so
+**running it again on the same database discards everything edited here**, the Reviewed ticks included.
+
 ## History (optional, recommended)
 
 The app works with or without these triggers on `tblSite`:
@@ -57,7 +71,7 @@ CREATE ROLE :"editor" LOGIN;
 ```
 
 `sql/02_editor_account.sql` limits the user to what the app needs: read, add,
-change and delete sites, and read and add history. A new user cannot sign in
+change and delete sites, read and add history, and read and correct stories. A new user cannot sign in
 until a password is set.
 
 ### Set or reset a password
@@ -78,7 +92,8 @@ To block sign-in but keep the user: `ALTER ROLE "name" NOLOGIN;`
 (`LOGIN` restores it). To delete the user:
 
 ```sql
-REVOKE ALL ON "tblSite", "tblSite_history" FROM "name";
+REVOKE ALL ON "tblSite", "tblSite_history", "tblStories", "tblStorySites",
+  "tblStoryParticipants", "tblParticipants" FROM "name";
 REVOKE USAGE ON SCHEMA public FROM "name";
 DROP ROLE "name";
 ```

@@ -140,8 +140,9 @@ def create_app(servers=None):
         with db.transaction(creds) as cur:
             rows = db.list_sites(cur, g.info, **filters)
             districts = db.distinct(cur, g.info, "district")
+            stories = db.story_links(cur, g.info)
         return render_template("sites.html", rows=rows, filters=filters, date_key=fields.date_key,
-                               districts=districts)
+                               districts=districts, stories=stories)
 
     def present():
         return [f for f in all_fields if f["column"] in g.info["columns"]]
@@ -305,6 +306,65 @@ def create_app(servers=None):
             entries = db.history(cur, g.info, record_no)
         labels = {f["column"]: f["label"] for f in all_fields}
         return render_template("history.html", record=record, entries=entries, labels=labels)
+
+    @app.route("/story/<int:story_id>", methods=["GET", "POST"])
+    @signed_in
+    def story(creds, story_id):
+        if not g.info["stories"]:
+            abort(404)
+
+        def read():
+            with db.transaction(creds) as cur:
+                record, version = db.get_story(cur, story_id)
+            if record is None:
+                abort(404)
+            return record, version
+
+        def text(value):
+            return (value or "").replace("\r\n", "\n")
+
+        def show(record, values, originals, version, **extra):
+            parts = [(name, label) for name, label in db.STORY_PARTS if name + "_Lo" in record]
+            return render_template("story.html", record=record, parts=parts, values=values,
+                                   originals=originals, version=version, **extra)
+
+        record, version = read()
+        columns = [f"{name}_{lang}" for name, _ in db.STORY_PARTS for lang in ("Lo", "En")
+                   if f"{name}_{lang}" in record]
+        now = {c: text(record[c]) for c in columns}
+        ticks = "Reviewed" in record            # sql/03_story_reviewed.sql
+        if ticks:
+            now["Reviewed"] = "1" if record["Reviewed"] else "0"
+        if request.method == "GET":
+            return show(record, now, now, version)
+
+        originals = {c: text(request.form.get("orig-" + c, now[c])) for c in columns}
+        values = {c: text(request.form.get(c, originals[c])) for c in columns}
+        if ticks:                               # an unticked box is not sent at all
+            originals["Reviewed"] = request.form.get("orig-Reviewed", now["Reviewed"])
+            values["Reviewed"] = "1" if request.form.get("Reviewed") else "0"
+        mine = {c: values[c] for c in values if values[c] != originals[c]}
+        version = request.form.get("version", "")
+        try:
+            with db.transaction(creds) as cur:
+                changes = {c: v if v.strip() else None for c, v in mine.items()}
+                if "Reviewed" in mine:
+                    changes["Reviewed"] = mine["Reviewed"] == "1"
+                db.update_story(cur, story_id, version, changes)
+        except db.Conflict:
+            record, current = read()
+            now = {c: text(record[c]) for c in columns}
+            if ticks:
+                now["Reviewed"] = "1" if record["Reviewed"] else "0"
+            flash("Not saved: this story was changed after you opened it. Check your text and save again.",
+                  "error")
+            theirs = [(c, now[c]) for c in originals if now[c] != originals[c]]
+            return show(record, dict(now, **mine), now, current, conflict=theirs, dirty=True)
+        except psycopg2.Error as e:
+            flash(str(e).strip(), "error")
+            return show(record, values, originals, version, dirty=True)
+        flash(f"Saved {len(mine)} field(s)." if mine else "Nothing had changed.", "ok")
+        return redirect(url_for("story", story_id=story_id))
 
     return app
 

@@ -238,3 +238,56 @@ def scenario(client, triggers):
         assert kept[0]["old_row"]["Vill_Name"] == "Ban One" and kept[0]["changed_by"]
     else:
         assert kept == []
+
+
+def story_post(client, story_id):
+    page = client.get(f"/story/{story_id}").get_data(as_text=True)
+    return browser_post(page.replace('id="story-form"', 'id="site-form"'))
+
+
+def story_row(story_id):
+    return query('SELECT to_jsonb(t) AS r FROM "tblStories" t WHERE "Story_ID" = %s', story_id)[0]["r"]
+
+
+@needs_db
+def test_saving_untouched_stories_changes_nothing(client):
+    for r in query('SELECT "Story_ID" AS n FROM "tblStories"'):
+        before = story_row(r["n"])
+        reply = client.post(f"/story/{r['n']}", data=story_post(client, r["n"]), follow_redirects=True)
+        assert "Nothing had changed." in reply.get_data(as_text=True) and story_row(r["n"]) == before
+
+
+@needs_db
+def test_story_link_edit_and_conflict(client):
+    n = query('SELECT "Story_ID" AS n FROM "tblStorySites" ORDER BY 1 LIMIT 1')[0]["n"]
+    assert f'href="/story/{n}">story</a>' in client.get("/").get_data(as_text=True)
+    before = story_row(n)
+    first, second = story_post(client, n), story_post(client, n)
+    try:
+        first["Title_Lo"] = "ທົດສອບ <b>"
+        first["Observations_En"] = "one\r\ntwo"
+        assert client.post(f"/story/{n}", data=first).status_code == 302
+        after = story_row(n)
+        assert (after["Title_Lo"], after["Observations_En"]) == ("ທົດສອບ <b>", "one\ntwo")
+        assert {k for k in after if after[k] != before[k]} == {"Title_Lo", "Observations_En"}
+
+        second["Title_En"] = "mine"
+        reply = client.post(f"/story/{n}", data=second).get_data(as_text=True)
+        assert "Not saved" in reply and story_row(n)["Title_En"] == before["Title_En"]
+        again = browser_post(reply.replace('id="story-form"', 'id="site-form"'))
+        assert client.post(f"/story/{n}", data=again).status_code == 302
+        now = story_row(n)
+        assert (now["Title_En"], now["Title_Lo"]) == ("mine", "ທົດສອບ <b>")
+
+        assert now["Reviewed"] is False
+        data = story_post(client, n)
+        data["Reviewed"] = "1"
+        assert client.post(f"/story/{n}", data=data).status_code == 302 and story_row(n)["Reviewed"] is True
+        data = story_post(client, n)
+        assert data["Reviewed"] == "1"
+        del data["Reviewed"]
+        assert client.post(f"/story/{n}", data=data).status_code == 302 and story_row(n)["Reviewed"] is False
+    finally:
+        query('UPDATE "tblStories" SET "Title_Lo" = %s, "Title_En" = %s, "Observations_En" = %s, "Reviewed" = false '
+              'WHERE "Story_ID" = %s', before["Title_Lo"], before["Title_En"], before["Observations_En"], n)
+    assert client.get("/story/999999").status_code == 404
