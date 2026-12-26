@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""MMAP Photo Tagger: drop photos, choose their metadata, save it into them."""
+"""MMAP Photo Tagger: drop photos, choose their metadata, file them by site and subject."""
 import os
 import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QSettings, QSize, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QImage, QImageIOHandler, QImageReader, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
@@ -99,6 +99,7 @@ class Row:
         data = window.data
         self.auto_title = False
         self.why = ""
+        self.name_item = None
 
         self.author = Combo()
         self.author.addItems(["", *data["authors"]])
@@ -162,6 +163,23 @@ class Row:
             return False
         return not key or not core.author_agrees(now, key, self.window.data["authors"][key])
 
+    def destination(self):
+        """(folder, problems): where Save would put this photo."""
+        author, title, subject, day = self.window.written(self)
+        now = self.photo
+        return core.classify(author or now["author"], title or now["title"],
+                             subject or now["subject"], day,
+                             self.window.data["sites"], self.window.data["subjects"])
+
+    def show_destination(self):
+        if not self.name_item:
+            return
+        folder, problems = self.destination()
+        where = f"{folder.as_posix()}: {', '.join(problems)}" if problems else folder.as_posix()
+        path = self.photo["path"]
+        self.name_item.setText(f"{path.name}\n→ {where}")
+        self.name_item.setToolTip(f"{path}\nSave puts it in: {where}")
+
     def refresh(self, *_):
         author, title, subject, date = self.cells
         now = self.photo
@@ -195,6 +213,7 @@ class Row:
             date.mark("red", "use YYYY-MM-DD")
         else:
             date.mark(None, "" if self.date.text().strip() else "no date")
+        self.show_destination()
         self.window.update_status()
 
 
@@ -248,7 +267,7 @@ class Window(QMainWindow):
         self.table.horizontalScrollBar().valueChanged.connect(self.place_above)
 
         self.status = QLabel()
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton("Save to folder…")
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self.save)
         clear = QPushButton("Clear")
@@ -354,8 +373,7 @@ class Window(QMainWindow):
         thumb = QTableWidgetItem()
         thumb.setTextAlignment(Qt.AlignCenter)
         thumb.setToolTip("Click to see the whole photo")
-        name = QTableWidgetItem(photo["path"].name)
-        name.setToolTip(str(photo["path"]))
+        name = row.name_item = QTableWidgetItem()
         for column, item in ((THUMB_COL, thumb), (NAME_COL, name)):
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.table.setItem(at, column, item)
@@ -423,6 +441,9 @@ class Window(QMainWindow):
         differ = sum(row.author_disagrees() for row in self.rows)
         if differ:
             parts.append(f"{differ} with a different author")
+        unclassified = sum(bool(row.destination()[1]) for row in self.rows)
+        if unclassified:
+            parts.append(f"{unclassified} will be Unclassified")
         parts.append(f"lists built {self.data['built']}")
         self.status.setText(" · ".join(parts))
         self.save_button.setEnabled(n > 0)
@@ -455,50 +476,73 @@ class Window(QMainWindow):
         if any(row.bad_date() for row in self.rows):
             QMessageBox.warning(self, APP_NAME, "Correct the dates outlined in red first.")
             return
-        work = [(row, core.changes(row.photo, *self.written(row))) for row in self.rows]
-        work = [(row, write) for row, write in work if write]
-        if not work:
-            QMessageBox.information(self, APP_NAME, "Nothing to change.")
+        root = self.choose_folder()
+        if not root:
             return
-        replaced = sum(row.author_disagrees() and "IFD0:Artist" in write for row, write in work)
-        question = f"Rewrite {len(work)} photo{'' if len(work) == 1 else 's'}?\n\n" \
-                   f"A copy of each original is kept in a folder called {core.BACKUP_FOLDER} beside it."
+        plans = [(row, *row.destination()) for row in self.rows]
+        unclassified = sum(bool(problems) for _, _, problems in plans)
+        moved = sum(core.filed_root(row.photo["path"]) == root for row, _, _ in plans)
+        replaced = sum(row.author_disagrees() and bool(row.author.currentText()) for row in self.rows)
+        question = (f"File {len(plans)} photo{'' if len(plans) == 1 else 's'} in\n{root}\n\n"
+                    f"{len(plans) - unclassified} by site and subject, "
+                    f"{unclassified} in {core.UNCLASSIFIED}.")
+        if moved < len(plans):
+            question += f"\n{len(plans) - moved} will be copied; the originals are not changed."
+        if moved:
+            question += f"\n{moved} already in this folder will be updated or moved."
         if replaced:
-            question += f"\n\nThe author already in {replaced} of them will be replaced."
+            question += f"\nThe author in {replaced} of them will be replaced."
         if QMessageBox.question(self, APP_NAME, question) != QMessageBox.Yes:
             return
-        progress = QProgressDialog("Saving…", "Stop", 0, len(work), self)
+        progress = QProgressDialog("Saving…", "Stop", 0, len(plans), self)
         progress.setWindowModality(Qt.WindowModal)
         progress.setMinimumDuration(0)
-        saved, failed = [], []
-        for i, (row, write) in enumerate(work):
-            progress.setLabelText(f"Saving {row.photo['path'].name}")
+        saved, failed = {}, []
+        for i, (row, folder, _) in enumerate(plans):
+            path = row.photo["path"]
+            progress.setLabelText(f"Saving {path.name}")
             progress.setValue(i)
             QApplication.processEvents()
             if progress.wasCanceled():
                 break
             try:
-                core.save(row.photo["path"], write)
-                saved.append(row)
+                write = core.changes(row.photo, *self.written(row))
+                saved[row], _ = core.place(path, root, folder, write)
             except (OSError, RuntimeError) as e:
-                failed.append(f"{row.photo['path'].name}: {e}")
-        progress.setValue(len(work))
+                failed.append(f"{path.name}: {e}")
+        progress.setValue(len(plans))
         self.reload(saved)
-        message = f"Saved {len(saved)} of {len(work)} photos."
+        message = f"Filed {len(saved)} of {len(plans)} photos in\n{root}"
+        if unclassified:
+            message += (f"\n\nTo finish the unclassified ones later, drop the "
+                        f"{core.UNCLASSIFIED} folder on the app and save to the same folder.")
         if failed:
             message += "\n\nFailed:\n" + "\n".join(failed[:15])
         QMessageBox.information(self, APP_NAME, message)
+
+    def choose_folder(self):
+        """Ask for the destination, suggesting the one the photos came from or the last used."""
+        settings = QSettings(APP_NAME, APP_NAME)
+        filed = (core.filed_root(row.photo["path"]) for row in self.rows)
+        start = next((str(f) for f in filed if f), settings.value("destination", ""))
+        chosen = QFileDialog.getExistingDirectory(
+            self, "Choose or create the folder to file the photos in", start)
+        if not chosen:
+            return None
+        root = core.output_root(chosen)
+        settings.setValue("destination", str(root))
+        return root
 
     def written(self, row):
         author, title, subject, date = row.values()
         return self.data["authors"].get(author, ""), title, subject, date
 
     def reload(self, saved):
-        """Show the saved rows as their files now are."""
-        fresh = {p["path"]: p for p in core.read_photos([r.photo["path"] for r in saved])}
-        for row in saved:
-            if row.photo["path"] in fresh:
-                row.photo = fresh[row.photo["path"]]
+        """Show the saved rows as their new files now are. saved is {row: path}."""
+        fresh = {p["path"]: p for p in core.read_photos(list(dict.fromkeys(saved.values())))}
+        for row, path in saved.items():
+            if path in fresh:
+                row.photo = fresh[path]
                 row.refresh()
 
 
@@ -513,11 +557,12 @@ def selftest():
         assert image.save(str(path), "JPG"), "no JPEG support"
         full = next(v for v in data["authors"].values() if ":" in v)
         photo = core.read_photos([path])[0]
-        core.save(path, core.changes(photo, full, "Tham Din", "Feature", "2026-12-03"))
-        now = core.read_photos([path])[0]
+        write = core.changes(photo, full, "Tham Din", "Feature", "2026-12-03")
+        filed, _ = core.place(path, Path(folder) / "out", "2026_12_03 Tham Din/Feature", write)
+        now = core.read_photos([filed])[0]
         assert (now["author"], now["title"], now["subject"], now["date"]) == \
             (full.strip(), "Tham Din", "Feature", "2026-12-03"), now
-        assert (path.parent / core.BACKUP_FOLDER / path.name).is_file(), "no backup"
+        assert core.read_photos([path])[0]["title"] == "", "the original was changed"
 
 
 def main():

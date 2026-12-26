@@ -72,16 +72,6 @@ class Writing(unittest.TestCase):
         self.assertEqual(written, {"ExifIFD:DateTimeOriginal": "2026:12:04 09:04:01"})
         self.assertEqual(core.changes(photo(date="2026:12:03 09:04:01"), "", "", "", "2026-12-03"), {})
 
-    def test_backup_is_never_replaced(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "a.jpg"
-            path.write_bytes(b"first")
-            core.back_up(path)
-            path.write_bytes(b"second")
-            core.back_up(path)
-            kept = sorted(p.read_bytes() for p in (path.parent / core.BACKUP_FOLDER).iterdir())
-            self.assertEqual(kept, [b"first", b"second"])
-
     def test_site_list_import(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "s.csv"
@@ -89,6 +79,53 @@ class Writing(unittest.TestCase):
                             "Tham Din,2026/12/03,19.87,102.07,\nBad,2026/12/03,0,0,invalid\n")
             self.assertEqual(core.parse_sites_csv(path),
                              {"2026-12-03": [{"name": "Tham Din", "lat": 19.87, "lon": 102.07}]})
+
+
+class Filing(unittest.TestCase):
+    SITES = {"2026-12-03": [{"name": "Tham Din", "lat": None, "lon": None}]}
+
+    def where(self, author="A", title="Tham Din", subject="People", day="2026-12-03"):
+        folder, problems = core.classify(author, title, subject, day, self.SITES, ["People"])
+        return folder.as_posix(), problems
+
+    def test_complete_photo_gets_site_and_subject_folders(self):
+        self.assertEqual(self.where(), ("2026_12_03 Tham Din/People", []))
+
+    def test_missing_or_unknown_goes_to_unclassified(self):
+        for change in ({"author": ""}, {"title": ""}, {"title": "Elsewhere"}, {"subject": ""},
+                       {"subject": "Cat"}, {"day": ""}):
+            self.assertEqual(self.where(**change)[0], "Unclassified", change)
+
+    def test_copied_first_then_moved_when_classified(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder).resolve()
+            source, out = top / "card" / "a.jpg", top / "out"
+            source.parent.mkdir()
+            source.write_bytes(b"picture")
+            first, done = core.place(source, out, "Unclassified", {})
+            self.assertEqual((done, source.exists()), ("copied", True))
+            self.assertEqual(core.place(source, out, "Unclassified", {}), (first, "copied"))
+            self.assertEqual(len(list(first.parent.iterdir())), 1)
+            second, done = core.place(first, out, "2026_12_03 Tham Din/People", {})
+            self.assertEqual((done, first.parent.exists(), second.read_bytes()),
+                             ("moved", False, b"picture"))
+            self.assertEqual(core.place(second, out, "2026_12_03 Tham Din/People", {})[1],
+                             "unchanged")
+
+    def test_another_photo_of_the_same_name_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder).resolve()
+            for name, content in (("one", b"1"), ("two", b"2")):
+                (top / name).mkdir()
+                (top / name / "a.jpg").write_bytes(content)
+                core.place(top / name / "a.jpg", top / "out", "Unclassified", {})
+            kept = sorted(p.name for p in (top / "out" / "Unclassified").iterdir())
+            self.assertEqual(kept, ["a.jpg", "a_2.jpg"])
+
+    def test_choosing_a_folder_inside_the_destination(self):
+        root = Path("/x/out").resolve()
+        for inside in ("", "Unclassified", "2026_12_03 Tham Din", "2026_12_03 Tham Din/People"):
+            self.assertEqual(core.output_root(root / inside), root, inside)
 
 
 if __name__ == "__main__":
