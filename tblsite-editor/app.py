@@ -37,6 +37,7 @@ def create_app(servers=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("TBLSITE_HTTPS") == "1",
         MAX_CONTENT_LENGTH=1024 * 1024,
+        INFO_TTL=300,           # seconds before looking again at what the database has
     )
     servers = servers or load_servers()
     form = json.loads((HERE / "form.json").read_text(encoding="utf-8"))
@@ -45,16 +46,21 @@ def create_app(servers=None):
     logins = {}
     failures = {}
 
+    def forget(login_id):
+        entry = logins.pop(login_id, None)
+        if entry:
+            entry["link"].close()
+
     def creds():
         entry = logins.get(session.get("login"))
         if not entry or time.time() - entry["seen"] > IDLE_LIMIT:
-            logins.pop(session.get("login"), None)
+            forget(session.get("login"))
             return None
         entry["seen"] = time.time()
         return entry
 
-    def entry_creds():
-        return logins[session["login"]]["creds"]
+    def current_link():
+        return logins[session["login"]]["link"]
 
     def expired():
         """The sign-in ended (app restarted, or idle too long), so a page cannot be
@@ -77,12 +83,13 @@ def create_app(servers=None):
             entry = creds()
             if not entry:
                 return expired()
-            g.server, g.user = entry["server"], entry["creds"]["user"]
+            link = entry["link"]
+            g.server, g.user = entry["server"], link.creds["user"]
             try:
-                with db.transaction(entry["creds"]) as cur:
-                    g.info = db.describe(cur)
-                return view(entry["creds"], *args, **kwargs)
+                g.info = link.info(app.config["INFO_TTL"])
+                return view(link, *args, **kwargs)
             except psycopg2.Error as e:
+                link.known = None                   # look again: something may have changed
                 return render_template("error.html", message=str(e).strip()), 500
         return wrapper
 
@@ -137,10 +144,11 @@ def create_app(servers=None):
             if len(recent) >= TRIES:
                 flash("Too many failed sign-ins. Wait 15 minutes and try again.", "error")
                 return render_template("login.html", servers=servers), 429
+            link = db.Link(chosen)
             try:
-                with db.transaction(chosen) as cur:
-                    db.describe(cur)
+                link.info(0)
             except psycopg2.Error as e:
+                link.close()
                 failures[who] = recent + [time.time()]
                 app.logger.warning("sign-in failed for %r on %s: %s", who[1], server["name"], e)
                 # on a public site, database messages go to the log only
@@ -153,13 +161,13 @@ def create_app(servers=None):
                 if restore:
                     session["restore"] = restore
                 session["login"] = secrets.token_hex(32)
-                logins[session["login"]] = {"creds": chosen, "server": server["name"], "seen": time.time()}
+                logins[session["login"]] = {"link": link, "server": server["name"], "seen": time.time()}
                 return redirect(after or url_for("sites"))     # always a path of our own
         return render_template("login.html", servers=servers)
 
     @app.post("/logout")
     def logout():
-        logins.pop(session.get("login"), None)
+        forget(session.get("login"))
         session.clear()
         return redirect(url_for("login"))
 
@@ -167,7 +175,7 @@ def create_app(servers=None):
     @signed_in
     def sites(creds):
         filters = {k: request.args.get(k, "").strip() for k in ("q", "district", "status")}
-        with db.transaction(creds) as cur:
+        with db.read(creds) as cur:
             rows = db.list_sites(cur, g.info, **filters)
             districts = db.distinct(cur, g.info, "district")
             stories = db.story_links(cur, g.info)
@@ -182,10 +190,7 @@ def create_app(servers=None):
         on_form = {f["column"] for f in all_fields}
         others = [(k, v) for k, v in (record or {}).items() if k not in on_form]
         missing = sorted(on_form - set(g.info["columns"]))
-        previous = following = None
-        if record:
-            with db.transaction(entry_creds()) as cur:
-                previous, following = db.neighbours(cur, g.info, record["Record_No"])
+        previous, following = g.get("around", (None, None))     # set by fetch()
         return render_template("site.html", form=form, record=record, values=values,
                                originals=originals, version=version, others=others,
                                missing=missing, parse_multi=fields.parse_multi,
@@ -222,8 +227,8 @@ def create_app(servers=None):
         return out, errors
 
     def fetch(creds, record_no):
-        with db.transaction(creds) as cur:
-            record, version = db.get(cur, record_no)
+        with db.read(creds) as cur:
+            record, version, g.around = db.get_with_neighbours(cur, g.info, record_no)
         if record is None:
             abort(404)
         return record, version
@@ -332,7 +337,7 @@ def create_app(servers=None):
         if not g.info["history"]:
             abort(404)
         record, _ = fetch(creds, record_no)
-        with db.transaction(creds) as cur:
+        with db.read(creds) as cur:
             entries = db.history(cur, g.info, record_no)
         labels = {f["column"]: f["label"] for f in all_fields}
         return render_template("history.html", record=record, entries=entries, labels=labels)
@@ -344,7 +349,7 @@ def create_app(servers=None):
             abort(404)
 
         def read():
-            with db.transaction(creds) as cur:
+            with db.read(creds) as cur:
                 record, version = db.get_story(cur, story_id)
                 people = db.get_people(cur, story_id) if record and g.info["people"] else []
             if record is None:
@@ -387,7 +392,10 @@ def create_app(servers=None):
 
         def show(record, people, values, originals, version, versions=None, **extra):
             parts = [(name, label) for name, label in db.STORY_PARTS if name + "_Lo" in record]
-            groups = []
+            groups, known = [], {}
+            if g.info["manage_people"]:
+                with db.read(creds) as cur:
+                    known = db.known_people(cur, story_id)
             for role in db.ROLES:
                 members = []
                 # someone with both roles is listed once, under the first
@@ -396,11 +404,7 @@ def create_app(servers=None):
                     members.append({"id": pid, "roles": person["roles"],
                                     "title": f"{' and '.join(person['roles']).capitalize()} {len(members) + 1}",
                                     "version": (versions or {}).get(pid, person["_version"])})
-                known = []
-                if g.info["manage_people"]:
-                    with db.transaction(creds) as cur:
-                        known = db.known_people(cur, story_id, role)
-                groups.append({"role": role, "members": members, "known": known})
+                groups.append({"role": role, "members": members, "known": known.get(role, [])})
             return render_template("story.html", record=record, parts=parts, groups=groups,
                                    person_parts=db.PERSON_PARTS, values=values,
                                    originals=originals, version=version, **extra)
@@ -451,7 +455,7 @@ def create_app(servers=None):
                         db.update_person(cur, pid, versions[pid], changes)
                     done, anchor = "", None
                     if action == "add":
-                        if picked and picked not in {p["id"] for p in db.known_people(cur, story_id, role)}:
+                        if picked and picked not in {p["id"] for p in db.known_people(cur, story_id)[role]}:
                             raise db.Conflict()
                         anchor = f"p{db.add_person(cur, story_id, role, picked)}"
                         done = f"Added an {role}."

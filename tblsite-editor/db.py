@@ -1,6 +1,12 @@
-"""Reading and writing tblSite. Every call runs in one transaction."""
+"""Reading and writing the database.
+
+The database is far from the app (about 0.1 s a round trip, 0.5 s to connect), so
+each sign-in keeps one connection open, and reading does without BEGIN and COMMIT.
+"""
 from __future__ import annotations
 
+import threading
+import time
 from contextlib import contextmanager
 
 import psycopg2
@@ -32,9 +38,75 @@ class Conflict(Exception):
     """The record changed, or vanished, since it was read."""
 
 
+PING_AFTER = 60         # check a connection that has sat this long before using it
+IDLE_CLOSE = 300        # the server closes it after this: a database has few to spare
+
+
+class Link:
+    """One sign-in's connection, opened when needed, and what the database has."""
+
+    def __init__(self, creds):
+        self.creds = creds
+        self.conn, self.used = None, 0.0
+        self.known, self.known_at = None, 0.0
+        self.lock = threading.Lock()            # one request at a time on a connection
+
+    def _drop(self):
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def _ready(self):
+        if self.conn is not None and time.time() - self.used > PING_AFTER:
+            try:
+                self.conn.autocommit = True
+                with self.conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+            except psycopg2.Error:
+                self._drop()
+        if self.conn is None or self.conn.closed:
+            self.conn = _connect(self.creds, options=f"-c idle_session_timeout={IDLE_CLOSE * 1000}")
+        return self.conn
+
+    @contextmanager
+    def cursor(self, write):
+        with self.lock:
+            conn = self._ready()
+            conn.autocommit = not write
+            try:
+                if write:
+                    with conn:                  # commits, or rolls back on an error
+                        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                            yield cur
+                else:
+                    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                        yield cur
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                self._drop()                    # the next request reconnects
+                raise
+            finally:
+                self.used = time.time()
+
+    def info(self, ttl):
+        """describe(), remembered for ttl seconds."""
+        if self.known is None or time.time() - self.known_at >= ttl:
+            with self.cursor(write=False) as cur:
+                self.known, self.known_at = describe(cur), time.time()
+        return self.known
+
+    def close(self):
+        with self.lock:
+            self._drop()
+
+
+def _connect(creds, **more):
+    return psycopg2.connect(connect_timeout=10, application_name="tblsite-editor",
+                            keepalives=1, keepalives_idle=30, **more, **creds)
+
+
 @contextmanager
-def transaction(creds):
-    conn = psycopg2.connect(connect_timeout=10, application_name="tblsite-editor", **creds)
+def _once(creds):
+    conn = _connect(creds)
     try:
         with conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -43,51 +115,58 @@ def transaction(creds):
         conn.close()
 
 
+def transaction(source):
+    """For changes. source is a Link, or credentials to connect with just this once."""
+    return source.cursor(write=True) if isinstance(source, Link) else _once(source)
+
+
+def read(source):
+    """For looking: each statement stands alone."""
+    return source.cursor(write=False) if isinstance(source, Link) else _once(source)
+
+
 def describe(cur):
-    """What this database has: tblSite's columns and the history safeguards."""
-    cur.execute("""SELECT a.attrelid::regclass::text AS rel, a.attname AS name,
-                          format_type(a.atttypid, NULL) AS type
-                   FROM pg_attribute a
-                   WHERE a.attrelid IN (to_regclass('"tblSite"'), to_regclass('"tblSite_history"'))
-                     AND a.attnum > 0 AND NOT a.attisdropped
-                   ORDER BY a.attrelid, a.attnum""")
+    """What this database has: tblSite's columns, the safeguards, the story tables."""
+    cur.execute("""
+        SELECT
+          (SELECT json_agg(json_build_array(a.attrelid::regclass::text, a.attname,
+                                            format_type(a.atttypid, NULL))
+                           ORDER BY a.attrelid, a.attnum)
+             FROM pg_attribute a
+            WHERE a.attrelid IN (to_regclass('"tblSite"'), to_regclass('"tblSite_history"'))
+              AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
+          (SELECT json_agg(tgname) FROM pg_trigger
+            WHERE tgrelid = to_regclass('"tblSite"') AND tgenabled <> 'D') AS triggers,
+          coalesce(has_table_privilege(to_regclass('"tblStories"'), 'SELECT'), false)
+            AND coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false) AS stories,
+          coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'SELECT'), false)
+            AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'SELECT'), false) AS people,
+          coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'INSERT'), false)
+            AND coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'DELETE'), false)
+            AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'INSERT'), false)
+            AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'DELETE'), false) AS manage
+    """)
+    found = cur.fetchone()
     columns, history = {}, set()
-    for row in cur.fetchall():
-        if row["rel"].strip('"') == "tblSite":
-            columns[row["name"]] = row["type"]
+    for rel, name, kind in found["columns"] or []:
+        if rel.strip('"') == "tblSite":
+            columns[name] = kind
         else:
-            history.add(row["name"])
+            history.add(name)
     if not columns:
         raise psycopg2.ProgrammingError('no table "tblSite" that this user can see')
-    cur.execute("""SELECT tgname FROM pg_trigger
-                   WHERE tgrelid = to_regclass('"tblSite"') AND tgenabled <> 'D'""")
-    triggers = {r["tgname"] for r in cur.fetchall()}
-    # the stories are optional too, and not every user may read them
-    cur.execute("""SELECT coalesce(has_table_privilege(to_regclass('"tblStories"'), 'SELECT'), false)
-                          AND coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false)
-                          AS ok""")
-    stories = cur.fetchone()["ok"]
-    cur.execute("""SELECT coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'SELECT'), false)
-                          AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'SELECT'), false)
-                          AS ok""")
-    people = cur.fetchone()["ok"]
-    manage = False
-    if people:
-        cur.execute("""SELECT has_table_privilege('"tblParticipants"', 'INSERT')
-                          AND has_table_privilege('"tblParticipants"', 'DELETE')
-                          AND has_table_privilege('"tblStoryParticipants"', 'INSERT')
-                          AND has_table_privilege('"tblStoryParticipants"', 'DELETE') AS ok""")
-        manage = cur.fetchone()["ok"]
+    triggers = set(found["triggers"] or [])
     return {
-        "manage_people": manage,
-        "people": people,
-        "stories": stories,
         "columns": columns,
         "history": "old_row" in history,
         "who": "changed_by" in history,
         # the triggers are optional: see sql/01_history.sql
         "stamps": "tblSite_stamp" in triggers,
         "keeps_deleted": "old_row" in history and "tblSite_keep_deleted" in triggers,
+        # the stories are optional too, and not every user may read or change them
+        "stories": found["stories"],
+        "people": found["people"],
+        "manage_people": found["people"] and found["manage"],
     }
 
 
@@ -174,18 +253,22 @@ def update_person(cur, participant_id, version, changes):
         PEOPLE, sql.SQL(", ").join(sets)), list(changes.values()) + [participant_id])
 
 
-def known_people(cur, story_id, role):
-    """People who have had this role somewhere, but do not have it in this story."""
-    cur.execute("""SELECT p."Participant_ID" AS id,
+def known_people(cur, story_id):
+    """For each role, people who have had it somewhere but not in this story."""
+    cur.execute("""SELECT s."Role" AS role, p."Participant_ID" AS id,
                           coalesce(nullif(p."Name_En", ''), nullif(p."Name_Lo", '')) AS name
                    FROM "tblParticipants" p
-                   WHERE EXISTS (SELECT 1 FROM "tblStoryParticipants" s
-                                 WHERE s."Participant_ID" = p."Participant_ID" AND s."Role" = %(role)s)
-                     AND NOT EXISTS (SELECT 1 FROM "tblStoryParticipants" s
-                                     WHERE s."Participant_ID" = p."Participant_ID" AND s."Role" = %(role)s
-                                       AND s."Story_ID" = %(story)s)
-                   ORDER BY 2, 1""", {"role": role, "story": story_id})
-    return [r for r in cur.fetchall() if r["name"]]
+                   JOIN (SELECT DISTINCT "Participant_ID", "Role" FROM "tblStoryParticipants") s
+                     USING ("Participant_ID")
+                   WHERE NOT EXISTS (SELECT 1 FROM "tblStoryParticipants" x
+                                     WHERE x."Participant_ID" = s."Participant_ID" AND x."Role" = s."Role"
+                                       AND x."Story_ID" = %s)
+                   ORDER BY 3, 2""", (story_id,))
+    known = {role: [] for role in ROLES}
+    for row in cur.fetchall():
+        if row["name"]:
+            known[row["role"]].append(row)
+    return known
 
 
 def add_person(cur, story_id, role, participant_id=None):
@@ -219,15 +302,17 @@ def by_name(info):
     return sql.SQL("lower({}::text), {}").format(name, sql.Identifier(KEY))
 
 
-def neighbours(cur, info, record_no):
-    """The records before and after this one, by site name."""
-    cur.execute(sql.SQL("SELECT {} AS n FROM {} ORDER BY {}").format(
-        sql.Identifier(KEY), TABLE, by_name(info)))
-    numbers = [r["n"] for r in cur.fetchall()]
-    if record_no not in numbers:
-        return None, None
-    i = numbers.index(record_no)
-    return (numbers[i - 1] if i else None), (numbers[i + 1] if i + 1 < len(numbers) else None)
+def get_with_neighbours(cur, info, record_no):
+    """(row, version, (record before, record after)), by site name, in one query."""
+    cur.execute(sql.SQL(
+        'SELECT t.xmin::text AS "_version", t.*, n.before AS "_before", n.after AS "_after" '
+        'FROM {table} t JOIN (SELECT {key} AS n, lag({key}) OVER w AS before, lead({key}) OVER w AS after '
+        'FROM {table} WINDOW w AS (ORDER BY {order})) n ON n.n = t.{key} WHERE t.{key} = %s').format(
+        table=TABLE, key=sql.Identifier(KEY), order=by_name(info)), (record_no,))
+    row = cur.fetchone()
+    if row is None:
+        return None, None, (None, None)
+    return row, row.pop("_version"), (row.pop("_before"), row.pop("_after"))
 
 
 def distinct(cur, info, column):

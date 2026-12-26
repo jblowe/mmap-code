@@ -123,6 +123,11 @@ TBLSITE_TEST_DB=tblsite_editor_test pytest
 ## Notes
 
 - Edits reach the public site catalog only after `mmap-solr/update_mmap.sh` runs.
+- Each sign-in keeps one database connection open, which the server closes after
+  5 idle minutes. A small database allows few connections (22 usable on ours).
+- What the database has (columns, triggers, permissions) is looked up at most every
+  5 minutes; sign out and in to see a change at once.
+- `python timing.py DATABASE_USER` times the pages on the server it runs on.
 - Run it as a single process: sign-ins are held in memory. So restarting it (a
   redeploy) signs everyone out; someone who then saves is asked to sign in, and
   what they typed is put back in the same browser tab.

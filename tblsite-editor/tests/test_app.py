@@ -123,6 +123,7 @@ def browser_post(html):
 def client():
     from app import create_app
     app = create_app([{"name": "test", "host": "localhost", "port": 5432, "dbname": DBNAME}])
+    app.config["INFO_TTL"] = 0          # some tests change the database under it
     client = app.test_client()
     page = client.get("/login").get_data(as_text=True)
     token = re.search(r'name="csrf" value="(\w+)"', page).group(1)
@@ -386,3 +387,27 @@ def test_expired_page_leads_back_after_sign_in(client):
     assert reply.headers["Location"] == f"/story/{n}"
     assert 'data-restore="1"' in other.get(f"/story/{n}").get_data(as_text=True)
     assert 'data-restore="1"' not in other.get(f"/story/{n}").get_data(as_text=True)
+
+
+@needs_db
+def test_connection_is_kept_and_recovers(client, monkeypatch):
+    import psycopg2
+
+    import db
+    opened, real = [], psycopg2.connect
+
+    def counted(*args, **kwargs):
+        opened.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(db.psycopg2, "connect", counted)
+    for url in ("/", "/", "/"):
+        assert client.get(url).status_code == 200
+    assert opened == []                              # the one from signing in
+
+    # the server drops it, as it does to one left idle
+    query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+          "WHERE application_name = 'tblsite-editor' AND datname = %s AND pid <> pg_backend_pid()", DBNAME)
+    opened.clear()
+    monkeypatch.setattr(db, "PING_AFTER", -1)
+    assert client.get("/").status_code == 200 and opened == [1]
