@@ -56,24 +56,79 @@ elif [[ -n "$1" ]]; then
   exit 2
 fi
 
-# update derivatives
-time ./pipeline/build_derivatives.sh "${PHOTO_DIR}/originals" "${PHOTO_DIR}/derivatives" >> mmap-derivatives.txt 2>&1
+# Progress goes to the screen, one timestamped line per step; each step's own
+# output goes to the log file named beside it.
+log() { printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 
-# move aside derivatives left behind by moved or renamed originals
-time python3 pipeline/clean_derivatives.py "${PHOTO_DIR}" >> mmap-derivatives.txt 2>&1
+duration() { # seconds -> 45s, 3m 07s, 1h 02m 05s
+  if (( $1 >= 3600 )); then printf '%dh %02dm %02ds' $(($1 / 3600)) $(($1 % 3600 / 60)) $(($1 % 60))
+  elif (( $1 >= 60 )); then printf '%dm %02ds' $(($1 / 60)) $(($1 % 60))
+  else printf '%ds' "$1"; fi
+}
 
-# load tablet records into postgres, one export file at a time
-time ./pipeline/load_tablet_gis.sh "$GIS_DIR" "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv 2>&1 | tee -a mmap-loadpostgres.txt
+FAILED=0
+step() { # "what it does" function
+  log "$1"
+  local start=$SECONDS status
+  "$2"
+  status=$?
+  if (( status == 0 )); then
+    log "    done in $(duration $((SECONDS - start)))"
+  else
+    FAILED=$((FAILED + 1))
+    log "    FAILED (exit $status) after $(duration $((SECONDS - start)))"
+  fi
+  return $status
+}
 
-# reload artifacts solr core
-time ./pipeline/reload_artifacts_core.sh mmap >> mmap-reload-artifacts.txt 2>&1
+derivatives() {
+  ./pipeline/build_derivatives.sh "${PHOTO_DIR}/originals" "${PHOTO_DIR}/derivatives" >> mmap-derivatives.txt 2>&1
+}
 
-# reload sites solr core
-time ./pipeline/reload_sites_core.sh "${PHOTO_DIR}/derivatives" >> mmap-reload-sites.txt 2>&1
+clean() {
+  python3 pipeline/clean_derivatives.py "${PHOTO_DIR}" >> mmap-derivatives.txt 2>&1
+}
 
-# regenerate site catalog, but leave it in the runtime directory
-python3 pipeline/export_stories.py "$CONNECT_STRING" > mmap-stories.json
-python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json > site_report.html
+tablet_load() {
+  local run status
+  run=$(mktemp)
+  ./pipeline/load_tablet_gis.sh "$GIS_DIR" "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv > "$run" 2>&1
+  status=$?
+  cat "$run" >> mmap-loadpostgres.txt
+  # on screen: what changed and the totals, without the warnings and ignored records
+  grep -v -e '^WARNING' -e '^ignored' "$run" | sed 's/^/    /'
+  rm -f "$run"
+  return $status
+}
 
-# report inconsistencies in the data, to reports/validation.md and .txt
-validate
+artifacts_core() {
+  ./pipeline/reload_artifacts_core.sh mmap >> mmap-reload-artifacts.txt 2>&1
+}
+
+sites_core() {
+  ./pipeline/reload_sites_core.sh "${PHOTO_DIR}/derivatives" >> mmap-reload-sites.txt 2>&1
+}
+
+stories() {
+  python3 pipeline/export_stories.py "$CONNECT_STRING" > mmap-stories.json
+}
+
+catalog() { # left in the runtime directory
+  python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json > site_report.html
+}
+
+log "update_mmap starting (catalog target: $CATALOG_TARGET)"
+
+step "Building photo derivatives (mmap-derivatives.txt)" derivatives
+step "Moving aside derivatives of moved or renamed originals (mmap-derivatives.txt)" clean
+step "Loading tablet records into the database (mmap-loadpostgres.txt)" tablet_load
+step "Reloading the artifacts search index (mmap-reload-artifacts.txt)" artifacts_core
+step "Reloading the sites search index (mmap-reload-sites.txt)" sites_core
+step "Exporting village stories (mmap-stories.json)" stories
+step "Generating the Site Catalog (site_report.html)" catalog
+# report inconsistencies in the data
+step "Validating the data (reports/validation.md and .txt)" validate
+status=$?
+
+log "update_mmap finished in $(duration $SECONDS), steps failed: $FAILED"
+exit $status
