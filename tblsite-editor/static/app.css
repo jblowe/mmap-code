@@ -57,8 +57,13 @@ table.story tr.part th { padding-top: .9rem; border-bottom: 0; color: var(--acce
 table.story textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; }
 .note { margin: .6rem .4rem; }
 label.note > input:not([type=checkbox]) { width: 12rem; }
-.person { display: grid; gap: .4rem; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1fr); }
-@media (max-width: 70rem) { .person { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* one line per person: honorific, name, occupation, ethnicity */
+.person { display: grid; gap: .4rem; grid-template-columns: minmax(4.2rem, .5fr) minmax(0, 1.76fr) minmax(0, 1.44fr) minmax(0, 1fr); }
+.person label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .age { display: inline; margin-left: 1rem; font-weight: normal; color: #1c1c1c; }
 label.age > input:not([type=checkbox]) { display: inline; width: 4rem; }
 .note textarea { resize: vertical; }
+.enter { position: absolute; left: -10000px; }
+button.remove { margin-left: 1rem; font-size: .85rem; font-weight: normal; padding: .15rem .5rem; }
+table.story tr.add td { padding-top: .6rem; }
+table.story tr[id] { scroll-margin-top: 1rem; }

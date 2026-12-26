@@ -229,7 +229,8 @@ def scenario(client, triggers):
 
     page = client.get(f"/site/{n}/delete").get_data(as_text=True)
     version = re.search(r'name="version" value="(\d+)"', page).group(1)
-    assert client.post(f"/site/{n}/delete", data={"version": version}).status_code == 400   # no token
+    assert client.post(f"/site/{n}/delete", data={"version": version}).status_code == 303   # no token
+    assert row(n)["Site_Name"]
     client.post(f"/site/{n}/delete", data={"csrf": token, "version": version})
     assert client.get(f"/site/{n}").status_code == 404
     kept = query('SELECT old_row, changed_by FROM "tblSite_history" WHERE "Record_No" = %s '
@@ -328,3 +329,60 @@ def test_story_date_and_people(client):
               before["Name_Lo"], before["Age"], pid)
         query('UPDATE "tblStories" SET "Interview_Date" = %s, "Editor_Notes" = %s WHERE "Story_ID" = %s',
               story_before["Interview_Date"], story_before["Editor_Notes"], n)
+
+
+@needs_db
+def test_add_and_remove_people(client):
+    n = query('SELECT "Story_ID" AS n FROM "tblStories" ORDER BY 1 LIMIT 1')[0]["n"]
+
+    def links():
+        return {(r["p"], r["r"]) for r in query('SELECT "Participant_ID" AS p, "Role" AS r '
+                                                'FROM "tblStoryParticipants" WHERE "Story_ID" = %s', n)}
+
+    def exists(pid):
+        return bool(query('SELECT 1 AS x FROM "tblParticipants" WHERE "Participant_ID" = %s', pid))
+
+    start = links()
+    for role in ("interviewer", "informant"):
+        data = story_post(client, n)
+        data["do"] = f"add:{role}"
+        assert client.post(f"/story/{n}", data=data).status_code == 302
+        [(pid, added)] = links() - start
+        assert added == role
+        data = story_post(client, n)
+        data[f"p{pid}-Name_En"] = "Test person"
+        data["do"] = f"remove:{role}:{pid}"
+        reply = client.post(f"/story/{n}", data=data, follow_redirects=True).get_data(as_text=True)
+        assert "details were deleted" in reply and links() == start and not exists(pid)
+
+    # a known person is only unlinked while another story still has them
+    page = client.get(f"/story/{n}").get_data(as_text=True)
+    known = re.search(r'name="who-informant".*?<option value="(\d+)">', page, re.S).group(1)
+    data = story_post(client, n)
+    data["who-informant"], data["do"] = known, "add:informant"
+    assert client.post(f"/story/{n}", data=data).status_code == 302
+    assert links() - start == {(int(known), "informant")}
+    stale = story_post(client, n)
+    data = story_post(client, n)
+    data["do"] = f"remove:informant:{known}"
+    assert client.post(f"/story/{n}", data=data).status_code == 302
+    assert links() == start and exists(int(known))
+    assert "Not saved" in client.post(f"/story/{n}", data=stale).get_data(as_text=True)
+
+
+@needs_db
+def test_expired_page_leads_back_after_sign_in(client):
+    from app import create_app
+    n = query('SELECT "Story_ID" AS n FROM "tblStories" ORDER BY 1 LIMIT 1')[0]["n"]
+    data = story_post(client, n)
+    data["Title_En"] = "typed before the restart"
+    before = story_row(n)
+    restarted = create_app([{"name": "test", "host": "localhost", "port": 5432, "dbname": DBNAME}])
+    other = restarted.test_client()
+    reply = other.post(f"/story/{n}", data=data)
+    assert reply.status_code == 303 and reply.headers["Location"] == "/login" and story_row(n) == before
+    token = re.search(r'name="csrf" value="(\w+)"', other.get("/login").get_data(as_text=True)).group(1)
+    reply = other.post("/login", data={"csrf": token, "server": "0", "user": os.environ["USER"]})
+    assert reply.headers["Location"] == f"/story/{n}"
+    assert 'data-restore="1"' in other.get(f"/story/{n}").get_data(as_text=True)
+    assert 'data-restore="1"' not in other.get(f"/story/{n}").get_data(as_text=True)

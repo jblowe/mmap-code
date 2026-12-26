@@ -56,12 +56,27 @@ def create_app(servers=None):
     def entry_creds():
         return logins[session["login"]]["creds"]
 
+    def expired():
+        """The sign-in ended (app restarted, or idle too long), so a page cannot be
+        used as it is. Send the user round to it again; app.js keeps what they typed."""
+        path = request.path
+        for action in ("/accept", "/delete"):      # these are not pages to return to
+            if request.method == "POST" and path.endswith(action):
+                path = path[:-len(action)]
+        if path in ("/login", "/logout"):
+            return redirect(url_for("login"), 303)
+        session["next"] = path
+        if request.method == "POST":
+            session["restore"] = path
+            flash("Nothing was saved: this page had expired. What you typed will be put back.", "error")
+        return redirect(path if creds() else url_for("login"), 303)
+
     def signed_in(view):
         @wraps(view)
         def wrapper(*args, **kwargs):
             entry = creds()
             if not entry:
-                return redirect(url_for("login"))
+                return expired()
             g.server, g.user = entry["server"], entry["creds"]["user"]
             try:
                 with db.transaction(entry["creds"]) as cur:
@@ -87,13 +102,17 @@ def create_app(servers=None):
         if request.method == "POST":
             sent = request.form.get("csrf", "")
             if not secrets.compare_digest(sent.encode(), session.get("csrf", "").encode()) or not sent:
-                abort(400, "This page has expired. Go back, reload and try again.")
+                return expired()
 
     @app.context_processor
     def common():
         if "csrf" not in session:
             session["csrf"] = secrets.token_hex(16)
-        return {"csrf": session["csrf"], "info": g.get("info"), "server": g.get("server"),
+        restore = (request.method == "GET" and bool(g.get("user"))
+                   and session.get("restore") == request.path)
+        if restore:
+            session.pop("restore")
+        return {"restore": restore, "csrf": session["csrf"], "info": g.get("info"), "server": g.get("server"),
                 "user": g.get("user"), "number_text": fields.number_text,
                 "iso_date": fields.iso_date, "today": today}
 
@@ -129,10 +148,13 @@ def create_app(servers=None):
                 flash(f"Sign-in failed{detail or '. Check the user name and password.'}", "error")
             else:
                 failures.pop(who, None)
+                after, restore = session.get("next"), session.get("restore")
                 session.clear()
+                if restore:
+                    session["restore"] = restore
                 session["login"] = secrets.token_hex(32)
                 logins[session["login"]] = {"creds": chosen, "server": server["name"], "seen": time.time()}
-                return redirect(url_for("sites"))
+                return redirect(after or url_for("sites"))     # always a path of our own
         return render_template("login.html", servers=servers)
 
     @app.post("/logout")
@@ -364,14 +386,21 @@ def create_app(servers=None):
 
         def show(record, people, values, originals, version, versions=None, **extra):
             parts = [(name, label) for name, label in db.STORY_PARTS if name + "_Lo" in record]
-            numbered, seen = [], {}
-            for person in people:
-                role = " and ".join(person["roles"]).capitalize()
-                seen[role] = seen.get(role, 0) + 1
-                pid = person["Participant_ID"]
-                numbered.append({"id": pid, "title": f"{role} {seen[role]}",
-                                 "version": (versions or {}).get(pid, person["_version"])})
-            return render_template("story.html", record=record, parts=parts, people=numbered,
+            groups = []
+            for role in db.ROLES:
+                members = []
+                # someone with both roles is listed once, under the first
+                for person in (p for p in people if p["roles"][0] == role):
+                    pid = person["Participant_ID"]
+                    members.append({"id": pid, "roles": person["roles"],
+                                    "title": f"{' and '.join(person['roles']).capitalize()} {len(members) + 1}",
+                                    "version": (versions or {}).get(pid, person["_version"])})
+                known = []
+                if g.info["manage_people"]:
+                    with db.transaction(creds) as cur:
+                        known = db.known_people(cur, story_id, role)
+                groups.append({"role": role, "members": members, "known": known})
+            return render_template("story.html", record=record, parts=parts, groups=groups,
                                    person_parts=db.PERSON_PARTS, values=values,
                                    originals=originals, version=version, **extra)
 
@@ -388,6 +417,18 @@ def create_app(servers=None):
         version = request.form.get("version", "")
         versions = {p["Participant_ID"]: request.form.get(f"pv-{p['Participant_ID']}", "") for p in people}
 
+        # "add:<role>" or "remove:<role>:<id>": the buttons save the page as well
+        action, _, rest = request.form.get("do", "").partition(":")
+        role, _, target = rest.partition(":")
+        if action and (action not in ("add", "remove") or role not in db.ROLES
+                       or not g.info["manage_people"]):
+            abort(400)
+        picked = request.form.get(f"who-{role}", type=int) if action == "add" else None
+        if action == "remove" and not target.isdigit():
+            abort(400)
+        # people on the submitted page who are no longer in the story
+        gone = {int(k[3:]) for k in request.form if k.startswith("pv-")} - set(versions)
+
         story_changes, person_changes, errors = {}, {}, []
         for name, value in mine.items():
             who, dash, column = name.rpartition("-")
@@ -401,9 +442,21 @@ def create_app(servers=None):
         if not errors:
             try:
                 with db.transaction(creds) as cur:
+                    if gone:
+                        raise db.Conflict()
                     db.update_story(cur, story_id, version, story_changes)
                     for pid, changes in person_changes.items():
                         db.update_person(cur, pid, versions[pid], changes)
+                    done, anchor = "", None
+                    if action == "add":
+                        if picked and picked not in {p["id"] for p in db.known_people(cur, story_id, role)}:
+                            raise db.Conflict()
+                        anchor = f"p{db.add_person(cur, story_id, role, picked)}"
+                        done = f"Added an {role}."
+                    elif action == "remove":
+                        deleted = db.remove_person(cur, story_id, role, int(target))
+                        done = f"Removed the {role}." + (" They are in no other story, so their "
+                                                         "details were deleted." if deleted else "")
             except db.Conflict:
                 record, current, people = read()
                 now = current_values(record, people)
@@ -414,8 +467,10 @@ def create_app(servers=None):
             except psycopg2.Error as e:
                 errors.append(str(e).strip())
             else:
-                flash(f"Saved {len(mine)} field(s)." if mine else "Nothing had changed.", "ok")
-                return redirect(url_for("story", story_id=story_id))
+                said = [f"Saved {len(mine)} field(s)."] if mine else []
+                said += [done] if done else []
+                flash(" ".join(said) or "Nothing had changed.", "ok")
+                return redirect(url_for("story", story_id=story_id, _anchor=anchor))
         for message in errors:
             flash(message, "error")
         return show(record, people, values, originals, version, versions, dirty=True)

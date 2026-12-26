@@ -43,7 +43,14 @@
   window.addEventListener("resize", fitAll);
 
   var dirty = form.dataset.dirty === "true";
+  form.querySelectorAll("button.remove").forEach(function (b) {
+    b.addEventListener("click", function (e) {
+      if (!confirm(b.textContent.trim() + " from this story? Anything else you have edited is saved too. " +
+                   "A person in no other story is deleted for good.")) e.preventDefault();
+    });
+  });
   form.addEventListener("input", function (e) {
+    if (e.target.tagName === "SELECT") return;
     dirty = true;
     var row = e.target.tagName === "TEXTAREA" && e.target.closest("tr");
     if (row) fit(row);
@@ -118,4 +125,68 @@
   link("previous", order[i - 1]);
   link("next", order[i + 1]);
   document.getElementById("position").textContent = (i + 1) + " of " + order.length;
+})();
+
+// Keep a copy of what is being saved, in case the sign-in has ended meanwhile.
+(function () {
+  var form = document.getElementById("site-form") || document.getElementById("story-form");
+  if (!form) return;
+  var key = "draft:" + document.body.dataset.path;
+
+  function controls() {
+    var by = {};
+    Array.from(form.elements).forEach(function (e) {
+      if (!e.name || e.type === "hidden" || e.tagName === "BUTTON" || e.name.indexOf("who-") === 0) return;
+      (by[e.name] = by[e.name] || []).push(e);
+    });
+    return by;
+  }
+  // a field's value as text, either as the page came or as it is now
+  function state(list, asLoaded) {
+    return JSON.stringify(list.map(function (e) {
+      if (e.type === "checkbox" || e.type === "radio") return asLoaded ? e.defaultChecked : e.checked;
+      if (e.tagName === "SELECT") {
+        return Array.from(e.options).filter(function (o) { return asLoaded ? o.defaultSelected : o.selected; })
+          .map(function (o) { return o.value; });
+      }
+      return asLoaded ? e.defaultValue : e.value;
+    }));
+  }
+  function apply(list, saved) {
+    JSON.parse(saved).forEach(function (v, i) {
+      var e = list[i];
+      if (!e) return;
+      if (e.type === "checkbox" || e.type === "radio") e.checked = v;
+      else if (e.tagName === "SELECT") {
+        if (v.length) Array.from(e.options).forEach(function (o) { o.selected = v.indexOf(o.value) >= 0; });
+      } else e.value = v;
+    });
+    list[0].dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  var draft = JSON.parse(sessionStorage.getItem(key) || "null");
+  sessionStorage.removeItem(key);
+  if (draft && document.body.dataset.restore) {
+    var by = controls(), lost = [];
+    Object.keys(draft).forEach(function (name) {
+      var list = by[name], d = draft[name];
+      if (list && state(list, true) === d.base) apply(list, d.value);
+      else if (!list || state(list, true) !== d.value) lost.push(name + ": " + d.value);
+    });
+    var note = document.createElement("p");
+    note.className = "flash warn";
+    note.textContent = "Your unsaved changes were put back. Check them and press Save." +
+      (lost.length ? "\nThese had been changed by someone else, so they were left alone. Your text was:\n" +
+                     lost.join("\n") : "");
+    form.parentNode.insertBefore(note, form);
+  }
+
+  form.addEventListener("submit", function () {
+    var by = controls(), changed = {};
+    Object.keys(by).forEach(function (name) {
+      var base = state(by[name], true), value = state(by[name], false);
+      if (base !== value) changed[name] = { base: base, value: value };
+    });
+    sessionStorage.setItem(key, JSON.stringify(changed));
+  });
 })();

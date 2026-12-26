@@ -24,8 +24,9 @@ machine running the app.
 A site with a village interview has a "story" link in the list. It opens the Lao
 and English text side by side,
 with the interview date, notes and the people interviewing and interviewed. A person
-is stored once, so a change to them shows in every story they are in. People cannot
-be added to or removed from a story here. Tick **Reviewed** when both texts are approved.
+is stored once, so a change to them shows in every story they are in. Interviewers
+and informants can be added (someone new, or someone already known) and removed.
+Removing a person who is in no other story deletes them, with no history. Tick **Reviewed** when both texts are approved.
 The tick needs one column, added once per database:
 
 ```bash
@@ -74,7 +75,7 @@ CREATE ROLE :"editor" LOGIN;
 ```
 
 `sql/02_editor_account.sql` limits the user to what the app needs: read, add,
-change and delete sites, read and add history, and read and correct stories. A new user cannot sign in
+change and delete sites, read and add history, read and correct stories, and add and remove the people in them. A new user cannot sign in
 until a password is set.
 
 ### Set or reset a password
@@ -122,6 +123,8 @@ TBLSITE_TEST_DB=tblsite_editor_test pytest
 ## Notes
 
 - Edits reach the public site catalog only after `mmap-solr/update_mmap.sh` runs.
-- Run it as a single process: sign-ins are held in memory.
+- Run it as a single process: sign-ins are held in memory. So restarting it (a
+  redeploy) signs everyone out; someone who then saves is asked to sign in, and
+  what they typed is put back in the same browser tab.
 - To run it on a server, see [DEPLOY.md](DEPLOY.md).
 - Colors follow `infrared/configs/mmap-artifacts.toml`; the logo and favicon are copies of those in `pg-editor/static/img/`.

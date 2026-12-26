@@ -8,6 +8,7 @@
 <strong>{{ column }}</strong>: {{ value }}{% endfor %}</div>{% endif %}
 <form method="post" id="story-form" data-dirty="{{ 'true' if dirty else 'false' }}">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ version }}">
+  <button class="enter" tabindex="-1" aria-hidden="true">Save</button>{# what the Enter key presses #}
   {% macro was(name) %}<input type="hidden" name="orig-{{ name }}" value="{{ originals[name] }}">{% endmacro %}
   {% for column, label in [("Translation_Note", "Translation note"), ("Editor_Notes", "Editor notes")] if column in values %}
   {{ was(column) }}
@@ -24,13 +25,17 @@
     <thead><tr><th lang="lo">ລາວ (Lao)</th><th>English</th></tr></thead>
     <tbody>
     {% for name, label in parts %}
-      {% if name == "History_Settlement" and people %}
+      {% if name == "History_Settlement" and info.people %}
       <tr class="part"><th colspan="2" class="muted">A person is shared between stories: changes here show in all of them.</th></tr>
-      {% for person in people %}
+      {% for group in groups %}
+      {% for person in group.members %}
       {% set age = "p" ~ person.id ~ "-Age" %}
-      <tr class="part"><th colspan="2">{{ person.title }}
+      <tr class="part" id="p{{ person.id }}"><th colspan="2">{{ person.title }}
         <input type="hidden" name="pv-{{ person.id }}" value="{{ person.version }}">{{ was(age) }}
-        <label class="age">Age <input name="{{ age }}" value="{{ values[age] }}" inputmode="numeric" size="4"></label></th></tr>
+        <label class="age">Age <input name="{{ age }}" value="{{ values[age] }}" inputmode="numeric" size="4"></label>
+        {% if info.manage_people %}{% for role in person.roles %}
+        <button class="danger remove" name="do" value="remove:{{ role }}:{{ person.id }}">Remove {{ role }}</button>
+        {% endfor %}{% endif %}</th></tr>
       <tr>
       {% for lang, code in [("Lo", "lo"), ("En", "en")] %}
         <td><div class="person">
@@ -41,6 +46,15 @@
         </div></td>
       {% endfor %}
       </tr>
+      {% endfor %}
+      {% if info.manage_people %}
+      <tr class="add"><td colspan="2">
+        <select name="who-{{ group.role }}" aria-label="Who to add as {{ group.role }}">
+          <option value="">New person</option>
+          {% for p in group.known %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+        </select>
+        <button name="do" value="add:{{ group.role }}">Add {{ group.role }}</button></td></tr>
+      {% endif %}
       {% endfor %}
       {% endif %}
       <tr class="part"><th colspan="2">{{ label }}</th></tr>

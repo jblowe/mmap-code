@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
 </head>
-<body>
+<body data-path="{{ request.path }}"{% if restore %} data-restore="1"{% endif %}>
 <header>
   <a class="brand" href="{{ url_for('sites') if user else url_for('login') }}">
     <img src="{{ url_for('static', filename='mmap-logo-small.svg') }}" alt="">

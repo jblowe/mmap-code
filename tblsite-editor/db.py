@@ -24,6 +24,7 @@ PEOPLE = sql.Identifier("tblParticipants")
 # tblParticipants columns that come in pairs: <name>_Lo and <name>_En. Age stands alone.
 PERSON_PARTS = [("Honorific", "Honorific"), ("Name", "Name"),
                 ("Occupation", "Occupation"), ("Ethnicity", "Ethnicity")]
+ROLES = ("interviewer", "informant")
 LAOS_NOW = "date_trunc('second', now() AT TIME ZONE 'Asia/Vientiane')"
 
 
@@ -70,7 +71,15 @@ def describe(cur):
                           AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'SELECT'), false)
                           AS ok""")
     people = cur.fetchone()["ok"]
+    manage = False
+    if people:
+        cur.execute("""SELECT has_table_privilege('"tblParticipants"', 'INSERT')
+                          AND has_table_privilege('"tblParticipants"', 'DELETE')
+                          AND has_table_privilege('"tblStoryParticipants"', 'INSERT')
+                          AND has_table_privilege('"tblStoryParticipants"', 'DELETE') AS ok""")
+        manage = cur.fetchone()["ok"]
     return {
+        "manage_people": manage,
         "people": people,
         "stories": stories,
         "columns": columns,
@@ -163,6 +172,46 @@ def update_person(cur, participant_id, version, changes):
     sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes]
     cur.execute(sql.SQL('UPDATE {} SET {} WHERE "Participant_ID" = %s').format(
         PEOPLE, sql.SQL(", ").join(sets)), list(changes.values()) + [participant_id])
+
+
+def known_people(cur, story_id, role):
+    """People who have had this role somewhere, but do not have it in this story."""
+    cur.execute("""SELECT p."Participant_ID" AS id,
+                          coalesce(nullif(p."Name_En", ''), nullif(p."Name_Lo", '')) AS name
+                   FROM "tblParticipants" p
+                   WHERE EXISTS (SELECT 1 FROM "tblStoryParticipants" s
+                                 WHERE s."Participant_ID" = p."Participant_ID" AND s."Role" = %(role)s)
+                     AND NOT EXISTS (SELECT 1 FROM "tblStoryParticipants" s
+                                     WHERE s."Participant_ID" = p."Participant_ID" AND s."Role" = %(role)s
+                                       AND s."Story_ID" = %(story)s)
+                   ORDER BY 2, 1""", {"role": role, "story": story_id})
+    return [r for r in cur.fetchall() if r["name"]]
+
+
+def add_person(cur, story_id, role, participant_id=None):
+    """Put a known person, or a new blank one, into a story. Returns their ID."""
+    if participant_id is None:
+        cur.execute('INSERT INTO "tblParticipants" DEFAULT VALUES RETURNING "Participant_ID" AS id')
+        participant_id = cur.fetchone()["id"]
+    cur.execute("""INSERT INTO "tblStoryParticipants" ("Story_ID", "Participant_ID", "Role", "Seq")
+                   SELECT %(story)s, %(person)s, %(role)s, coalesce(max("Seq"), 0) + 1
+                   FROM "tblStoryParticipants" WHERE "Story_ID" = %(story)s AND "Role" = %(role)s
+                   ON CONFLICT DO NOTHING""",
+                {"story": story_id, "person": participant_id, "role": role})
+    return participant_id
+
+
+def remove_person(cur, story_id, role, participant_id):
+    """Take someone out of a story. A person left in no story is deleted: True if so."""
+    cur.execute('DELETE FROM "tblStoryParticipants" '
+                'WHERE "Story_ID" = %s AND "Participant_ID" = %s AND "Role" = %s',
+                (story_id, participant_id, role))
+    if not cur.rowcount:
+        raise Conflict()
+    cur.execute('DELETE FROM "tblParticipants" p WHERE "Participant_ID" = %s AND NOT EXISTS '
+                '(SELECT 1 FROM "tblStoryParticipants" s WHERE s."Participant_ID" = p."Participant_ID")',
+                (participant_id,))
+    return cur.rowcount == 1
 
 
 def by_name(info):
