@@ -74,6 +74,14 @@ def create_app(servers=None):
     def today():
         return datetime.now(LAOS_TIME).date().isoformat()
 
+    @app.url_defaults
+    def version_static(endpoint, values):
+        """A new address whenever a file changes, so browsers drop their old copy."""
+        if endpoint == "static":
+            path = HERE / "static" / values.get("filename", "")
+            if path.is_file():
+                values["v"] = int(path.stat().st_mtime)
+
     @app.before_request
     def check_csrf():
         if request.method == "POST":

@@ -50,7 +50,7 @@ main:has(#site-list) { max-width: 90rem; }
 #site-list th, #site-list td:first-child, #site-list td:nth-child(3), #site-list td:nth-child(6) { white-space: nowrap; }
 .filters input[name="q"] { width: 17rem; }
 /* a story: Lao on the left, English on the right */
-main:has(#story-form) { max-width: 90rem; }
+main:has(#story-form) { max-width: none; }
 table.story { table-layout: fixed; }
 table.story td { border-bottom: 0; padding: .2rem .4rem; }
 table.story tr.part th { padding-top: .9rem; border-bottom: 0; color: var(--accent); }
