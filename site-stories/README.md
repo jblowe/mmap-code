@@ -43,9 +43,23 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
    `text_hash` printed by the run. Until then the report lists the story as needing review:
    the script's own checks find missing sections, dates, ages and counts, not differences
    in meaning.
-4. A story with no English takes it from `local/translations.toml`, one section per filename
-   (keys `village`, `people`, `history`, `sites`, `surveyed`, `evidence`). The database and the
-   catalog say it is an unchecked machine translation until the section has `checked = true`.
+4. See "Translation" below for stories, or fields, with no English.
+
+## Translation
+
+Any field that has Lao but no English is translated by the Claude API (`claude-opus-5-6`) and
+added to `local/translations.toml`, one section per filename. Fields already in that file are
+never translated or overwritten again, so correct them there. Delete a field to have it redone.
+
+- **Key:** `mmap-solr/ANTHROPIC_API_KEY` (ignored by git) or `$ANTHROPIC_API_KEY`. Each new story
+  is a small charge.
+- **What is sent:** the untranslated Lao, informants' names, roles and ethnicity, the glossary,
+  and known spellings of names. `--no-translate` sends nothing.
+- **Dry runs translate too** (the result is kept, so it is paid for once).
+- **Glossary:** edit `glossary.toml` for terms and spellings (no names of people: it is public).
+- The database and the catalog say the English is an unchecked machine translation until the
+  story's section has `checked = true`.
+- If a document's Lao changes after translation, the run warns; it does not overwrite.
 
 `local/` is gitignored because this repository is public. It is the only copy of the review
 notes and translations, so back it up.

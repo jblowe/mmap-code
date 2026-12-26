@@ -44,3 +44,4 @@ mmap-reload-sites.txt
 nohup.out
 
 .DS_Store
+ANTHROPIC_API_KEY

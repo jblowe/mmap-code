@@ -6,7 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import parse  # noqa: E402
-from import_stories import story_key  # noqa: E402
+import tomllib  # noqa: E402
+import translate  # noqa: E402
+from import_stories import find_village, story_key  # noqa: E402
 
 
 class ParseTests(unittest.TestCase):
@@ -40,6 +42,25 @@ class ParseTests(unittest.TestCase):
              "5.\u200b ຫຼັກຖານທາງບູຮານວິທະຍາ", "c"], "lo")
         self.assertEqual(sec, {"archaeological_sites": ["a"], "surveyed_sites": ["b"],
                                "archaeological_evidence": ["c"]})
+
+    def test_village_file_is_not_matched_by_a_mention(self):
+        cfg = {"village": [{"name": "Ban A", "lo": ["ກກ"]}]}
+        parsed = {"lo": {"informants": []}, "header": "ຍ້າຍມາແຕ່ບ້ານກກ"}
+        self.assertIsNone(find_village("ບ້ານຂຂ", parsed, cfg, {}))
+
+    def test_only_missing_english_is_wanted(self):
+        parsed = {"lo": {"history_settlement": "a", "chance_finds": "b", "title": "t"},
+                  "en": {"history_settlement": "done"}}
+        self.assertEqual(translate.sources(parsed), {"chance_finds": "b"})
+
+    def test_adding_fields_keeps_what_is_there(self):
+        text = '# note\n["x"]\nhistory = "mine"\nchecked = true\n\n["y"]\nchecked = true\n'
+        out = translate.add_fields(text, "x", {"sites": 'a "b"\nc'})
+        data = tomllib.loads(out)
+        self.assertEqual(data["x"], {"history": "mine", "sites": 'a "b"\nc'})
+        self.assertTrue(data["y"]["checked"])
+        self.assertIn("# note", out)
+        self.assertEqual(tomllib.loads(translate.add_fields(text, "z", {"sites": "s"}))["z"], {"sites": "s"})
 
     def test_dates(self):
         for text in ("04 Jan 2026", "January 4, 2026", "04 ມັງກອນ 2026"):

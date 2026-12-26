@@ -10,6 +10,7 @@ from pathlib import Path
 import psycopg2
 
 import database
+import translate
 from parse import SECTIONS, norm, parse_story
 from report import write_report
 
@@ -50,6 +51,8 @@ def find_village(key, parsed, cfg, override):
     for v in cfg["village"]:
         if whole in (norm(n) for n in v["lo"]):
             return v
+    if key.startswith("ບ້ານ"):
+        return None  # named for its village: other villages in the text are only mentions
     lo = parsed["lo"] or {}
     places = [p["village"] for p in lo.get("informants", []) if p["village"]]
     places.append(parsed["header"])
@@ -60,9 +63,6 @@ def find_village(key, parsed, cfg, override):
     return None
 
 
-# story field -> key in the translation file
-TRANSLATED = {"history_settlement": "history", "archaeological_sites": "sites",
-              "surveyed_sites": "surveyed", "archaeological_evidence": "evidence"}
 UNCHECKED = "Machine translation from Lao, not yet checked by a Lao reader."
 CHECKED = "Translated from Lao."
 
@@ -150,18 +150,26 @@ def build(found, cfg, review, translations, warnings):
         else:
             story["review_status"] = "reviewed"
 
-        tr = {} if parsed["en"] else translations.get(key, {})
-        story["translation_note"] = (CHECKED if tr.get("checked") else UNCHECKED) if tr else None
-        if tr:
-            story["title"]["en"] = tr.get("village")
+        # English from the translation file fills only what the document lacks
+        tr = translations.get(key, {})
+        used = [k for k in translate.sources(parsed) if tr.get(k)]
+        story["translation_note"] = None
+        if used:
+            note = CHECKED if tr.get("checked") else UNCHECKED
+            if parsed["en"]:
+                note = f"Some fields ({', '.join(used)}): {note[0].lower()}{note[1:]}"
+            story["translation_note"] = note
             story["review_status"] = "translation checked" if tr.get("checked") else "translation not yet checked"
-            if len(tr.get("people", [])) != len(lo.get("informants", [])):
-                warnings.append(f"{key}: translation lists a different number of informants")
+        if "village" in used:
+            story["title"]["en"] = tr["village"]
+        english_people = tr.get("people", []) if "people" in used else []
+        if english_people and len(english_people) != len(lo.get("informants", [])):
+            warnings.append(f"{key}: translation lists a different number of informants")
         for field in SECTIONS:
             english = en.get(field)
-            if not english and not parsed["en"]:
-                english = tr.get(TRANSLATED.get(field))
-                if not english and lo.get(field):
+            if not english and lo.get(field):
+                english = tr.get(translate.TRANSLATED[field])
+                if not english:
                     warnings.append(f"{key}: {field} needs an English translation")
             story[field] = {"en": english, "lo": lo.get(field)}
 
@@ -177,14 +185,14 @@ def build(found, cfg, review, translations, warnings):
         for i in range(max(len(li), len(ei))):
             a = li[i] if i < len(li) else {}
             b = ei[i] if i < len(ei) else {}
-            if i < len(tr.get("people", [])):
-                b = dict(zip(("honorific", "name", "occupation", "ethnicity"), tr["people"][i]))
+            if i < len(english_people):
+                b = dict(zip(translate.PERSON, english_people[i]))
             values = {"age": b.get("age") or a.get("age")}
             for f in ("honorific", "name", "occupation", "ethnicity"):
                 values[f + "_lo"], values[f + "_en"] = a.get(f), b.get(f)
             values["name_en"] = fix(values["name_en"])
             pk = person_key(values["name_en"], values["name_lo"])
-            if tr and " " not in (values["name_en"] or "").strip():
+            if english_people and " " not in (values["name_en"] or "").strip():
                 pk += "|" + story["village"]["name_en"]  # one name: not the same person elsewhere
             merge_person(people, pk, values)
             story["informant_keys"].append(pk)
@@ -236,6 +244,8 @@ def main():
     ap.add_argument("--output", type=Path, default=HERE / "output")
     ap.add_argument("--review", type=Path, default=HERE / "local/review.toml")
     ap.add_argument("--translations", type=Path, default=HERE / "local/translations.toml")
+    ap.add_argument("--no-translate", action="store_true",
+                    help="do not send missing English to the Claude API")
     ap.add_argument("--dry-run", action="store_true", help="write files but roll the database back")
     args = ap.parse_args()
 
@@ -243,12 +253,15 @@ def main():
     review = tomllib.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else {}
     warnings = [] if review else [f"{args.review} not found: no reviewed differences"]
 
-    translations = (tomllib.loads(args.translations.read_text(encoding="utf-8"))
-                    if args.translations.exists() else {})
-
     found, skipped = collect(args.source, warnings)
     if not found:
         sys.exit(f"No stories found in {args.source}; database left unchanged.")
+    if args.no_translate:
+        translations = (tomllib.loads(args.translations.read_text(encoding="utf-8"))
+                        if args.translations.exists() else {})
+    else:  # also on a dry run: translations are kept, so each is paid for once
+        _, names = pair_interviewers(found, lambda n: review.get("person_aliases", {}).get(n, n))
+        translations = translate.fill(found, args.translations, cfg["village"], names, warnings)
     stories, people, first_date = build(found, cfg, review, translations, warnings)
 
     conn = psycopg2.connect(args.dsn)

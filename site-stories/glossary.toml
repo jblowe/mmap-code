@@ -1,0 +1,127 @@
+# Glossary for machine translation of the village stories. Edit freely: it is sent
+# with every translation request. Changes apply to new translations only; to redo
+# one, delete that field from local/translations.toml and run the import again.
+#
+# This file is committed to a public repository: no names of people.
+# Village spellings come from stories.toml and need not be repeated here.
+#
+#   lo    Lao as written in the documents
+#   en    English to use
+#   note  optional guidance; "to confirm" marks a reading nobody has checked
+
+# --- rivers, districts and provinces ---
+[[term]]
+lo = "ນໍ້າອູ"
+en = "Ou River"
+
+[[term]]
+lo = "ຊຽງເງິນ"
+en = "Xieng Ngeun (District)"
+
+[[term]]
+lo = "ໂພນໄຊ"
+en = "Phonxay (District)"
+
+[[term]]
+lo = "ວຽງຄໍາ"
+en = "Viengkham (District)"
+
+[[term]]
+lo = "ສິບສອງພັນນາ"
+en = "Sipsongpanna"
+
+# --- people and groups ---
+[[term]]
+lo = "ກຶ່ມມຸ"
+en = "Khmu"
+
+[[term]]
+lo = "ລາວລຸ່ມ"
+en = "Lowland Lao"
+
+[[term]]
+lo = "ລາວລື້"
+en = "Lao Lue"
+
+[[term]]
+lo = "ລາວພວນ"
+en = "Lao Phuan"
+
+[[term]]
+lo = "ນາຍບ້ານ"
+en = "Village Head"
+
+[[term]]
+lo = "ຮອງນາຍບ້ານ"
+en = "Deputy Village Head"
+
+[[term]]
+lo = "ແນວໂຮມບ້ານ"
+en = "Village representative of the Lao Front"
+
+# --- sites ---
+[[term]]
+lo = "ຖໍ້າ"
+en = "cave"
+note = "In a cave's name write Tham (Tham Douk), with a gloss in brackets the first time."
+
+[[term]]
+lo = "ເງີບຜາ"
+en = "rock shelter"
+note = "also 'rock overhang'"
+
+[[term]]
+lo = "ເຕົາເຜົາປູນ"
+en = "lime kiln"
+
+[[term]]
+lo = "ຖໍ້າຂີ້ເຈຍ"
+en = "Tham Khi Chia (bat guano cave)"
+
+# --- finds ---
+[[term]]
+lo = "ເຄື່ອງປັ້ນດິນເຜົາເນື້ອອ່ອນ"
+en = "earthenware"
+
+[[term]]
+lo = "ເຄື່ອງປັ້ນດິນເຜົາເນື້ອແຂງ"
+en = "stoneware"
+
+[[term]]
+lo = "ລາຍເຊືອກທາບ"
+en = "cord-marked"
+
+[[term]]
+lo = "ສະເກັດຫີນ"
+en = "stone flakes"
+
+[[term]]
+lo = "ແກນຫີນ"
+en = "stone cores"
+
+[[term]]
+lo = "ຂວານຫີນ"
+en = "stone axe"
+
+[[term]]
+lo = "ສາກຫີນ"
+en = "stone pestle"
+
+[[term]]
+lo = "ໄຫຫີນ"
+en = "stone jar"
+
+[[term]]
+lo = "ຝາໄຫຫີນ"
+en = "stone disc"
+note = "Literally a stone jar lid; the project's English says disc."
+
+[[term]]
+lo = "ສຽມຕູ່ນ"
+en = "'siam tun' (probably stone adzes) [?]"
+note = "to confirm"
+
+[[term]]
+lo = "ເງິນໜັນຕູ່ນ"
+en = "'ngoen nan tun' silver [?]"
+note = "to confirm"
