@@ -23,28 +23,29 @@
   <label class="translation">Translation note
     <input name="Translation_Note" value="{{ values.Translation_Note }}" {{ no_fill }}></label>
   {% endif %}
+  {% if "Reviewed" in values %}<input type="hidden" name="orig-Reviewed" value="{{ originals.Reviewed }}">
+  <label class="check"><input type="checkbox" name="Reviewed" value="1" {% if values.Reviewed == "1" %}checked{% endif %}> Reviewed</label>{% endif %}
   </div>
   {% if "Editor_Notes" in values %}
   {{ was("Editor_Notes") }}
   <label class="note">Editor notes
-    <textarea name="Editor_Notes" rows="2">
-{{ values.Editor_Notes }}</textarea></label>
+    <input name="Editor_Notes" value="{{ values.Editor_Notes }}" {{ no_fill }}></label>
   {% endif %}
   <table class="story">
-    <thead><tr><th lang="lo">ລາວ (Lao)</th><th>English</th></tr></thead>
+    <thead><tr><th scope="col">Lao</th><th scope="col">English</th></tr></thead>
     <tbody>
     {% for name, label in parts %}
       {% if name == "History_Settlement" and info.people %}
-      <tr class="part"><th colspan="2" class="muted">A person is shared between stories: changes here show in all of them.</th></tr>
+      <tr class="part"><th class="muted">A person is shared between stories: changes here show in all of them.</th><th></th></tr>
       {% for group in groups %}
       {% for person in group.members %}
       {% set age = "p" ~ person.id ~ "-Age" %}
-      <tr class="part" id="p{{ person.id }}"><th colspan="2">{{ person.title }}
+      <tr class="part" id="p{{ person.id }}"><th>{{ person.title }}
         <input type="hidden" name="pv-{{ person.id }}" value="{{ person.version }}">{{ was(age) }}
         <label class="age">Age <input name="{{ age }}" value="{{ values[age] }}" inputmode="numeric" size="4" {{ no_fill }}></label>
         {% if info.manage_people %}{% for role in person.roles %}
         <button class="danger remove" name="do" value="remove:{{ role }}:{{ person.id }}">Remove {{ role }}</button>
-        {% endfor %}{% endif %}</th></tr>
+        {% endfor %}{% endif %}</th><th aria-hidden="true">{{ person.title }}</th></tr>
       <tr>
       {% for lang, code in [("Lo", "lo"), ("En", "en")] %}
         <td><div class="person">
@@ -57,16 +58,16 @@
       </tr>
       {% endfor %}
       {% if info.manage_people %}
-      <tr class="add"><td colspan="2">
+      <tr class="add"><td>
         <select {{ no_fill }} name="who-{{ group.role }}" aria-label="Who to add as {{ group.role }}">
           <option value="">New person</option>
           {% for p in group.known %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
         </select>
-        <button name="do" value="add:{{ group.role }}">Add {{ group.role }}</button></td></tr>
+        <button name="do" value="add:{{ group.role }}">Add {{ group.role }}</button></td><td></td></tr>
       {% endif %}
       {% endfor %}
       {% endif %}
-      <tr class="part"><th colspan="2">{{ label }}</th></tr>
+      <tr class="part"><th>{{ label }}</th><th aria-hidden="true">{{ label }}</th></tr>
       <tr>
       {% for lang, code, word in [("Lo", "lo", "Lao"), ("En", "en", "English")] %}
         {% set column = name ~ "_" ~ lang %}
@@ -79,8 +80,6 @@
     </tbody>
   </table>
   <div class="savebar"><button class="primary">Save</button> <a class="button" id="back" href="{{ url_for('sites') }}">Back</a>
-    {% if "Reviewed" in values %}<input type="hidden" name="orig-Reviewed" value="{{ originals.Reviewed }}">
-    <label class="check"><input type="checkbox" name="Reviewed" value="1" {% if values.Reviewed == "1" %}checked{% endif %}> Reviewed</label>{% endif %}
   </div>
 </form>
 <div id="steps-db" data-db="{{ server }}" hidden></div>

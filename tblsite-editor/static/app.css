@@ -52,20 +52,18 @@ main:has(#site-list) { max-width: 90rem; }
 /* a story: Lao on the left, English on the right */
 main:has(#story-form) { max-width: none; }
 table.story { table-layout: fixed; }
-/* two columns of cards: warm for Lao, cool for English */
-table.story { --lo: #fbefd2; --lo-edge: #d9a93a; --en: #e3ecf8; --en-edge: #4a6fae; border-collapse: separate; border-spacing: .8rem 0; }
-table.story thead th { position: sticky; top: 0; z-index: 1; font-size: 1.05rem; padding: .5rem .7rem; border: 0; border-radius: 8px; }
-table.story thead th:first-child { background: var(--lo); box-shadow: inset 0 -4px var(--lo-edge); }
-table.story thead th:last-child { background: var(--en); box-shadow: inset 0 -4px var(--en-edge); }
-table.story td { border-bottom: 0; padding: .5rem .6rem .6rem; border-radius: 8px; }
-table.story tbody td:not([colspan]):first-child { background: var(--lo); border-left: 4px solid var(--lo-edge); }
-table.story tbody td:not([colspan]):last-child { background: var(--en); border-left: 4px solid var(--en-edge); }
-table.story tr.part th { padding: 1.1rem 0 .3rem; border-bottom: 0; color: var(--accent); }
+/* each language column is one rounded box: every row has a cell in each, and their edges join up */
+table.story { --edge: #8d8d86; border-collapse: separate; border-spacing: .8rem 0; }
+table.story th, table.story td { background: #fff; border: 0; border-left: 2px solid var(--edge); border-right: 2px solid var(--edge); padding: .3rem .7rem; }
+table.story thead th { position: sticky; top: 0; z-index: 1; font-size: 1.2rem; letter-spacing: .04em; text-align: center; padding: .65rem .7rem; background: #ecece7; border-top: 2px solid var(--edge); border-bottom: 2px solid var(--edge); border-radius: 12px 12px 0 0; }
+table.story tbody tr:last-child > * { border-bottom: 2px solid var(--edge); border-radius: 0 0 12px 12px; padding-bottom: .8rem; }
+table.story tr.part th { padding-top: 1.1rem; color: var(--accent); vertical-align: middle; }
 table.story textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; }
 .note, .meta { margin: .6rem .8rem; }
 .meta { display: flex; flex-wrap: wrap; gap: .8rem; }
 .meta .when { width: 12rem; }
 .meta .translation { flex: 1 1 20rem; }
+.meta .check { align-self: flex-end; }
 /* one line per person: honorific, name, occupation, ethnicity */
 .person { display: grid; gap: .4rem; grid-template-columns: minmax(4.2rem, .5fr) minmax(0, 1.76fr) minmax(0, 1.44fr) minmax(0, 1fr); }
 .person label { grid-row: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
