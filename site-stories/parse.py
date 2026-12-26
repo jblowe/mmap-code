@@ -7,7 +7,10 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-SECTIONS = ("history_settlement", "history_modifications", "chance_finds", "observations")
+# The first four are the 2025 form; village stories from December 2026 have
+# history_settlement followed by the last three.
+SECTIONS = ("history_settlement", "history_modifications", "chance_finds", "observations",
+            "archaeological_sites", "surveyed_sites", "archaeological_evidence")
 
 QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'",
                         "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"'})
@@ -26,6 +29,9 @@ HEADINGS = {
         ("history_modifications", r"ການປ່ຽນແປງຂອງພື້ນທີ່", r"ອື່ນໆ\s*\)"),
         ("chance_finds", r"ການຄົ້ນພົບວັດຖຸບູຮານຂອງ", r"ພາບຖ່າຍ\.?"),
         ("observations", r"ເຈົ້າຂອງພື້ນທີ່ ແລະ", r"ຊື່ບ້ານ\s*\)\.?"),
+        ("surveyed_sites", r"ແຫຼ່ງບູຮານ(ວິທະຍາ)?ທີ່(ໄດ້)?ທໍາການສໍາຫຼວດ", None),
+        ("archaeological_sites", r"ແຫຼ່ງບູຮານວິທະຍາ\s*(:|$)", None),
+        ("archaeological_evidence", r"ຫຼັກຖານທາງບູຮານວິທະຍາ\s*(:|$)", None),
         ("interviewers", r"ຜູ້ສໍາພາດ", None),
         ("date", r"ວັນທີ, ເດືອນ", None),
     ],
@@ -91,7 +97,7 @@ def parse_date(s):
 
 def _heading(line, lang):
     """Return (section, text following the printed question) or None."""
-    bare = re.sub(r"^\d\s*[.)]\s*", "", line)
+    bare = re.sub(r"^\d[\s\u200b]*[.)][\s\u200b]*", "", line)
     nbare = norm(bare)
     for name, start, end in HEADINGS[lang]:
         hit = re.match(norm(start), nbare, re.I)
@@ -126,7 +132,7 @@ def _text(lines):
 
 
 HONORIFICS = {
-    "lo": r"(ທ່ານ\s+ນາງ|ທ່ານ|ນາງ|ທ້າວ|ແມ່ເຖົ້າ|ພໍ່ເຖົ້າ)\s*",
+    "lo": r"(ທ່ານ\s+ນາງ|ທ່ານ\s+ນ\.|ນ\.|ທ່ານ|ນາງ|ທ້າວ|ແມ່ເຖົ້າ|ພໍ່ເຖົ້າ)\s*",
     "en": r"(Mrs|Mr|Ms|Miss|Dr)\b\.?\s*",
 }
 
@@ -144,18 +150,26 @@ def parse_informant(line, lang):
     else:
         age = re.search(r"(?:Age\s*:?\s*)?(\d{1,3})(\s*years?\s*old)?", line, re.I)
         eth = re.search(r"Ethnicity\s*:\s*(.+)$", line, re.I)
-    name_end = age.start() if age else len(line)
-    p["name"] = line[:name_end].strip(" ,.:") or None
+    rest = ""
+    if age:
+        name_end = age.start()
+    else:  # age left blank ("ອາຍຸ ... ປີ") or not given
+        head = line[:eth.start()] if eth else line
+        head = re.sub(r"ອາຍຸ\s*:?[\s.\u2026]*ປີ", "", head)
+        name, _, rest = head.partition(",")
+        line_name, name_end = name, None
+    p["name"] = (line[:name_end] if age else line_name).strip(" ,.:") or None
     if eth:
         # anything after the first sentence is a remark, not part of the ethnicity
-        value, *rest = re.split(r"\.\s+", eth[1], maxsplit=1)
+        value, *tail = re.split(r"\.\s+", eth[1], maxsplit=1)
         p["ethnicity"] = value.strip(" ,.") or None
-        p["remark"] = rest[0].strip() if rest else None
+        p["remark"] = tail[0].strip() if tail else None
     if age:
         p["age"] = int(age[1])
-        middle = line[age.end(): eth.start() if eth else len(line)]
+        rest = line[age.end(): eth.start() if eth else len(line)]
+    if rest:
         jobs = []
-        for part in re.split(r"[,;]|\.\s|\.$", middle):
+        for part in re.split(r"[,;]|\.\s|\.$", rest):
             part = part.strip(" .")
             village = re.match(r"ບ້ານ\s*:\s*(.+)", part)
             if village:
@@ -174,7 +188,8 @@ def split_names(s, lang):
 def _numbered(sections, lang):
     out = {k: _text(sections.get(k, [])) for k in SECTIONS}
     out["informants"] = [parse_informant(ln, lang) for ln in sections.get("informants", [])
-                         if re.search(r"\d", ln)]
+                         if re.search(r"\d", ln)
+                         or re.match(HONORIFICS[lang], re.sub(r"^\d\s*[.)]\s*", "", ln))]
     out["interviewers"] = split_names(" , ".join(sections.get("interviewers", [])), lang)
     date_lines = sections.get("date", [])
     out["date_text"] = date_lines[0] if date_lines else ""

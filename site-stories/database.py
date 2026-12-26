@@ -2,6 +2,8 @@
 import re
 from datetime import date
 
+from parse import SECTIONS
+
 ADDED_MARK = "Added by site-stories import"
 
 SCHEMA = """
@@ -18,6 +20,14 @@ CREATE TABLE IF NOT EXISTS "tblStories" (
   "Editor_Notes"     text,
   "Source_File"      text UNIQUE
 );
+ALTER TABLE "tblStories"
+  ADD COLUMN IF NOT EXISTS "Archaeological_Sites_En"    text,
+  ADD COLUMN IF NOT EXISTS "Archaeological_Sites_Lo"    text,
+  ADD COLUMN IF NOT EXISTS "Surveyed_Sites_En"          text,
+  ADD COLUMN IF NOT EXISTS "Surveyed_Sites_Lo"          text,
+  ADD COLUMN IF NOT EXISTS "Archaeological_Evidence_En" text,
+  ADD COLUMN IF NOT EXISTS "Archaeological_Evidence_Lo" text,
+  ADD COLUMN IF NOT EXISTS "Translation_Note"           text;
 CREATE TABLE IF NOT EXISTS "tblParticipants" (
   "Participant_ID" integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   "Honorific_En"   text, "Honorific_Lo"  text,
@@ -55,7 +65,7 @@ def resolve_villages(cur, villages, province, first_date, warnings):
     for v in villages:
         keys = {name_key(n, True) for n in [v["name"], *v.get("aliases", [])]}
         hits = [r for r in existing if name_key(r[1], True) in keys]
-        hits = [r for r in hits if r[2] == province] or hits
+        hits = [r for r in hits if r[2] in (province, None, "")]  # not a namesake elsewhere
         if len(hits) > 1:
             warnings.append(f"{v['name']}: several tblVillage rows match "
                             f"(Location_ID {', '.join(str(r[0]) for r in hits)}); used the first")
@@ -124,10 +134,11 @@ def reload_tables(cur, stories, people):
             "Title_En": s["title"]["en"], "Title_Lo": s["title"]["lo"],
             "Interview_Date": s["interview_date"],
         }
-        for field in ("history_settlement", "history_modifications", "chance_finds", "observations"):
+        for field in SECTIONS:
             col = "_".join(w.title() for w in field.split("_"))
             row[col + "_En"] = s[field]["en"]
             row[col + "_Lo"] = s[field]["lo"]
+        row["Translation_Note"] = s["translation_note"]
         row["Editor_Notes"] = "\n".join(s["editor_notes"]) or None
         row["Source_File"] = s["source_file"]
         sid = _insert(cur, "tblStories", row, returning="Story_ID")

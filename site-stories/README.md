@@ -4,12 +4,13 @@ Imports the village interview documents (.docx, Lao and English) into the MMAP d
 
 ```bash
 python3 import_stories.py --dry-run   # writes the output files, leaves the database unchanged
+                                      # (add --output DIR to keep the last real run's files)
 python3 import_stories.py             # reloads the story tables in the local `mmap` database
 python3 -m unittest discover -s tests
 ```
 
-Options: `--source` (document folder, defaults to the Box "2025 site stories" folder),
-`--dsn` (default `dbname=mmap`), `--output`, `--review`. Needs `requirements.txt`.
+Options: `--source` (document folder, defaults to the Box "Site Stories" folder),
+`--dsn` (default `dbname=mmap`), `--output`, `--review`, `--translations`. Needs `requirements.txt`.
 
 ## Where to run it
 
@@ -21,7 +22,9 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
 ## What a run does
 
 - Reads every `.docx` that holds an interview. Where two files have the same name apart from
-  "bilingle" or "_jw", the newest is used.
+  "bilingle", "_jw" or "_edit", the newest is used.
+- Reads two forms of document: the 2025 site stories (four sections) and the village stories of
+  December 2026 (settlement history, archaeological sites, sites surveyed, evidence).
 - **Truncates and reloads** `tblStories`, `tblParticipants`, `tblStoryParticipants` and
   `tblStorySites` in one transaction. Edits made to these tables by hand are lost: change the
   documents or the files below. IDs can differ between runs.
@@ -39,7 +42,9 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
    `text_hash` printed by the run. Until then the report lists the story as needing review:
    the script's own checks find missing sections, dates, ages and counts, not differences
    in meaning.
-4. A story with no English is flagged; a translation can be supplied in `local/review.toml`.
+4. A story with no English takes it from `local/translations.toml`, one section per filename
+   (keys `village`, `people`, `history`, `sites`, `surveyed`, `evidence`). The database and the
+   catalog say it is an unchecked machine translation until the section has `checked = true`.
 
 `local/` is gitignored because this repository is public. It is the only copy of the review
-notes, so back it up.
+notes and translations, so back it up.

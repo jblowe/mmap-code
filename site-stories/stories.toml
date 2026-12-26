@@ -63,6 +63,152 @@ ethnic_group = "Khmu"
 name = "Ban Visoun"
 lo = ["ວິຊຸນ"]
 
+[[village]]
+name = "Ban Kiet"
+lo = ["ກຽດ"]
+households = 165
+
+[[village]]
+name = "Ban Khone Keung"
+lo = ["ຄອນເກີງ"]
+ethnic_group = "Khmu"
+households = 106
+population = 520
+
+[[village]]
+name = "Ban Don Khoun"
+lo = ["ດອນຄູນ"]
+ethnic_group = "Khmu, Lao"
+households = 36
+population = 210
+
+[[village]]
+name = "Ban Pak Nga"
+lo = ["ປາກງາ"]
+ethnic_group = "Khmu, Lao"
+households = 59
+population = 256
+
+[[village]]
+name = "Ban Pak Chim"
+lo = ["ປາກຈີມ"]
+ethnic_group = "Khmu, Lao"
+households = 161
+
+[[village]]
+name = "Ban Lat Tha Hae"
+lo = ["ລາດທ່າແຮ່"]
+ethnic_group = "Lao Lue"
+households = 137
+population = 618
+
+[[village]]
+name = "Ban Lat Aen"
+lo = ["ລາດແອ່ນ"]
+ethnic_group = "Khmu, Lao"
+households = 39
+population = 202
+
+[[village]]
+name = "Ban Sop Kong"
+lo = ["ສົບກອງ"]
+ethnic_group = "Lao Phuan, Khmu, Phu Noi"
+households = 78
+
+[[village]]
+name = "Ban Sop Khan"
+lo = ["ສົບຄານ"]
+ethnic_group = "Lao"
+households = 60
+population = 347
+
+[[village]]
+name = "Ban Sop Houn"
+lo = ["ສົບຮຸນ"]
+ethnic_group = "Lao, Khmu"
+households = 102
+population = 581
+
+[[village]]
+name = "Ban Hat Khip"
+lo = ["ຫາດຄີບ"]
+ethnic_group = "Khmu, Lao"
+households = 160
+population = 874
+
+[[village]]
+name = "Ban Hat Sao"
+lo = ["ຫາດຊາວ"]
+ethnic_group = "Khmu, Lao"
+households = 69
+population = 496
+
+[[village]]
+name = "Ban Hat Pang"
+lo = ["ຫາດປາງ"]
+ethnic_group = "Lao Lue, Hmong"
+households = 362
+
+[[village]]
+name = "Ban Hat Huan"
+lo = ["ຫາດຮວນ"]
+ethnic_group = "Khmu"
+households = 87
+population = 592
+
+[[village]]
+name = "Ban Hat Khae"
+lo = ["ຫາດແຄ"]
+ethnic_group = "Khmu, Lao"
+households = 153
+population = 687
+
+[[village]]
+name = "Ban Huay Phang"
+lo = ["ຫ້ວຍຜ່າງ"]
+ethnic_group = "Khmu, Lao"
+households = 80
+
+[[village]]
+name = "Ban Huay Hoi"
+lo = ["ຫ້ວຍຫອຍ"]
+ethnic_group = "Lao, Khmu"
+households = 42
+population = 205
+
+[[village]]
+name = "Ban Huay Hang"
+lo = ["ຫ້ວຍຮາງ"]
+ethnic_group = "Khmu, Lao"
+households = 80
+population = 448
+
+[[village]]
+name = "Ban Muang Ngoy"
+lo = ["ເມືອງງອຍ"]
+ethnic_group = "Lao"
+households = 135
+
+[[village]]
+name = "Ban Muang Suen"
+lo = ["ເມືອງຊື່ນ"]
+ethnic_group = "Khmu, Lao"
+households = 143
+
+[[village]]
+name = "Ban Thaen Khaen"
+lo = ["ແທ່ນແຄນ"]
+ethnic_group = "Khmu, Lao"
+households = 148
+population = 705
+
+[[village]]
+name = "Ban Nong Kham"
+lo = ["ໜອງຄໍາ"]
+ethnic_group = "Lao, Khmu"
+households = 39
+population = 202
+
 # [[story]] is needed only when the defaults are wrong. `key` is the filename
 # without ".docx", "bilingle" and "_jw". Defaults: sites = [key]; village read
 # from the informant line or the top of the document.
@@ -90,3 +236,92 @@ sites = ["Tham Kheo (revisited 2025)"]
 [[story]]
 key = "That Douk Xang"
 village = "Ban Visoun"
+
+# December 2026 village stories: each covers its village's sites.
+[[story]]
+key = "ບ້ານກຽດ"
+sites = ["Tham Mae Khai", "Tham Pha Puang"]
+
+[[story]]
+key = "ບ້ານຄອນເກີງ"
+sites = ["Ban Khone Keung"]
+
+[[story]]
+key = "ບ້ານດອນຄູນ"
+sites = ["Tham Pha Saen", "Tham Pha Chao", "Ban Don Khoun"]
+
+[[story]]
+key = "ບ້ານປາກງາ"
+sites = []
+
+[[story]]
+key = "ບ້ານປາກຈີມ"
+sites = ["Tham Pha Ta Ngak", "Tham Pha Noy"]
+
+[[story]]
+key = "ບ້ານລາດທ່າແຮ່"
+sites = []
+
+[[story]]
+key = "ບ້ານລາດແອ່ນ"
+sites = ["Tham Pha Long", "Ban Lath Aen", "Pha taem", "Tham Pha Long Noy"]
+
+[[story]]
+key = "ບ້ານສົບກອງ"
+sites = ["Ban Sop Kong"]
+
+[[story]]
+key = "ບ້ານສົບຄານ"
+sites = ["Tham Douk", "Tham Huay Nieng", "Ban Sop Khan"]
+
+[[story]]
+key = "ບ້ານສົບຮຸນ"
+sites = ["Tham Suan Horm"]
+
+[[story]]
+key = "ບ້ານຫາດຄີບ"
+sites = ["Tham Num Lot"]
+
+[[story]]
+key = "ບ້ານຫາດຊາວ"
+sites = ["Ban Hat Sao"]
+
+[[story]]
+key = "ບ້ານຫາດປາງ"
+sites = ["Tham Pha Hon"]
+
+[[story]]
+key = "ບ້ານຫາດຮວນ"
+sites = ["Tham Viet A", "Tham Viet B"]
+
+[[story]]
+key = "ບ້ານຫາດແຄ"
+sites = ["Tham Pha Pherng"]
+
+[[story]]
+key = "ບ້ານຫ້ວຍຜ່າງ"
+sites = ["Tham Oung"]
+
+[[story]]
+key = "ບ້ານຫ້ວຍຫອຍ"
+sites = ["Tham Pha Sua", "Ban Huay Hoy"]
+
+[[story]]
+key = "ບ້ານຫ້ວຍຮາງ"
+sites = ["Tham Khong 1", "Tham Khong 2", "Tham Khong 3", "Ban Huay Hang"]
+
+[[story]]
+key = "ບ້ານເມືອງງອຍ"
+sites = ["Tham Dun Mai", "Ban Huay Dun", "Tham Kang", "Tham Kang Upper", "Vat O-Kart Near"]
+
+[[story]]
+key = "ບ້ານເມືອງຊື່ນ"
+sites = []
+
+[[story]]
+key = "ບ້ານແທ່ນແຄນ"
+sites = ["Tham Tam Yoi Upper", "Tham Tam Yoi Lower"]
+
+[[story]]
+key = "ບ້ານໜອງຄໍາ"
+sites = ["Mai Family Rice Field"]

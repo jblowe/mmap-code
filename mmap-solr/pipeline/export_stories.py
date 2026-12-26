@@ -11,7 +11,8 @@ import sys
 
 from csv_to_postgres import _import_psycopg
 
-SECTIONS = ("History_Settlement", "History_Modifications", "Chance_Finds", "Observations")
+SECTIONS = ("History_Settlement", "History_Modifications", "Chance_Finds", "Observations",
+            "Archaeological_Sites", "Surveyed_Sites", "Archaeological_Evidence")
 
 
 def rows(cur, query):
@@ -41,7 +42,8 @@ def export(cur):
         }
         for name in ("Title", *SECTIONS):
             for lang in ("En", "Lo"):
-                story[f"{name}_{lang}"] = s[f"{name}_{lang}"]
+                story[f"{name}_{lang}"] = s.get(f"{name}_{lang}")  # older tables lack some
+        story["Translation_Note"] = s.get("Translation_Note")
         stories[s["Story_ID"]] = story
 
     by_site = {}

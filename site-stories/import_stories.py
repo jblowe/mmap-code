@@ -15,12 +15,12 @@ from report import write_report
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SOURCE = (Path.home() / "Library/CloudStorage/Box-Box/MMAP-Laos/MMAP/Luang Prabang/"
-                  "Site catalog/2025 site stories")
+                  "Site catalog/Site Stories")
 
 
 def story_key(path):
     key = re.sub(r"[\s_-]*bil[a-z]*ngle", "", path.stem, flags=re.I)
-    return re.sub(r"_jw$", "", key, flags=re.I).strip()
+    return re.sub(r"\s*_(jw|edit)$", "", key.strip(), flags=re.I).strip()
 
 
 def collect(source, warnings):
@@ -45,6 +45,11 @@ def find_village(key, parsed, cfg, override):
     by_name = {v["name"]: v for v in cfg["village"]}
     if override.get("village"):
         return by_name.get(override["village"])
+    # A file named for its village must match the whole name: ປາກຈີມ is not ຈີມ.
+    whole = norm(re.sub(r"^ບ້ານ\s*", "", key))
+    for v in cfg["village"]:
+        if whole in (norm(n) for n in v["lo"]):
+            return v
     lo = parsed["lo"] or {}
     places = [p["village"] for p in lo.get("informants", []) if p["village"]]
     places.append(parsed["header"])
@@ -53,6 +58,13 @@ def find_village(key, parsed, cfg, override):
         if hits:
             return max(hits, key=lambda v: max(len(n) for n in v["lo"]))
     return None
+
+
+# story field -> key in the translation file
+TRANSLATED = {"history_settlement": "history", "archaeological_sites": "sites",
+              "surveyed_sites": "surveyed", "archaeological_evidence": "evidence"}
+UNCHECKED = "Machine translation from Lao, not yet checked by a Lao reader."
+CHECKED = "Translated from Lao."
 
 
 def person_key(name_en, name_lo):
@@ -98,7 +110,7 @@ def pair_interviewers(found, fix):
     return lo_for_en, en_for_lo
 
 
-def build(found, cfg, review, warnings):
+def build(found, cfg, review, translations, warnings):
     reviews = {r["key"]: r for r in review.get("story", [])}
     overrides = {s["key"]: s for s in cfg.get("story", [])}
     aliases = review.get("person_aliases", {})
@@ -138,14 +150,18 @@ def build(found, cfg, review, warnings):
         else:
             story["review_status"] = "reviewed"
 
-        translated = []
+        tr = {} if parsed["en"] else translations.get(key, {})
+        story["translation_note"] = (CHECKED if tr.get("checked") else UNCHECKED) if tr else None
+        if tr:
+            story["title"]["en"] = tr.get("village")
+            story["review_status"] = "translation checked" if tr.get("checked") else "translation not yet checked"
+            if len(tr.get("people", [])) != len(lo.get("informants", [])):
+                warnings.append(f"{key}: translation lists a different number of informants")
         for field in SECTIONS:
             english = en.get(field)
             if not english and not parsed["en"]:
-                english = (rv or {}).get("translation", {}).get(field)
-                if english:
-                    translated.append(field)
-                elif lo.get(field):
+                english = tr.get(TRANSLATED.get(field))
+                if not english and lo.get(field):
                     warnings.append(f"{key}: {field} needs an English translation")
             story[field] = {"en": english, "lo": lo.get(field)}
 
@@ -153,8 +169,7 @@ def build(found, cfg, review, warnings):
             [f"Word comment: {c}" for c in parsed["comments"]]
             + en.get("extra", []) + lo.get("extra", [])
             + [p["remark"] for p in en.get("informants", []) + lo.get("informants", []) if p["remark"]]
-            + story["differences"] + story["remarks"]
-            + ([f"Translated from Lao by the reviewer: {', '.join(translated)}"] if translated else []))
+            + story["differences"] + story["remarks"])
 
         # informants: Lao and English entries correspond by position
         story["informant_keys"], story["informants"] = [], []
@@ -162,11 +177,15 @@ def build(found, cfg, review, warnings):
         for i in range(max(len(li), len(ei))):
             a = li[i] if i < len(li) else {}
             b = ei[i] if i < len(ei) else {}
+            if i < len(tr.get("people", [])):
+                b = dict(zip(("honorific", "name", "occupation", "ethnicity"), tr["people"][i]))
             values = {"age": b.get("age") or a.get("age")}
             for f in ("honorific", "name", "occupation", "ethnicity"):
                 values[f + "_lo"], values[f + "_en"] = a.get(f), b.get(f)
             values["name_en"] = fix(values["name_en"])
             pk = person_key(values["name_en"], values["name_lo"])
+            if tr and " " not in (values["name_en"] or "").strip():
+                pk += "|" + story["village"]["name_en"]  # one name: not the same person elsewhere
             merge_person(people, pk, values)
             story["informant_keys"].append(pk)
             story["informants"].append(values)
@@ -204,7 +223,7 @@ def write_json(outdir, stories):
         doc = {k: s[k] for k in ("source_file", "text_hash", "village", "title")}
         doc["sites"] = s["site_names"]
         doc["interview_date"] = str(s["interview_date"]) if s["interview_date"] else None
-        for k in ("informants", "interviewers", *SECTIONS, "editor_notes"):
+        for k in ("informants", "interviewers", *SECTIONS, "translation_note", "editor_notes"):
             doc[k] = s[k]
         name = f"story {village} {doc['interview_date']} {s['key']}.json"
         (folder / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -216,6 +235,7 @@ def main():
     ap.add_argument("--dsn", default="dbname=mmap", help="Postgres connection string")
     ap.add_argument("--output", type=Path, default=HERE / "output")
     ap.add_argument("--review", type=Path, default=HERE / "local/review.toml")
+    ap.add_argument("--translations", type=Path, default=HERE / "local/translations.toml")
     ap.add_argument("--dry-run", action="store_true", help="write files but roll the database back")
     args = ap.parse_args()
 
@@ -223,10 +243,13 @@ def main():
     review = tomllib.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else {}
     warnings = [] if review else [f"{args.review} not found: no reviewed differences"]
 
+    translations = (tomllib.loads(args.translations.read_text(encoding="utf-8"))
+                    if args.translations.exists() else {})
+
     found, skipped = collect(args.source, warnings)
     if not found:
         sys.exit(f"No stories found in {args.source}; database left unchanged.")
-    stories, people, first_date = build(found, cfg, review, warnings)
+    stories, people, first_date = build(found, cfg, review, translations, warnings)
 
     conn = psycopg2.connect(args.dsn)
     try:
