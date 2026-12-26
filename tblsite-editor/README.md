@@ -32,7 +32,56 @@ Without them, saving and deleting are permanent, and the app says so on screen.
 It then sets `Last_Modified` itself, so an older tablet record still cannot
 overwrite a correction.
 
-`sql/02_editor_account.sql` limits a database user to what the app needs.
+## Database users
+
+Each person signs in with their own database user. That name is recorded with
+their changes (if `sql/01_history.sql` is installed).
+
+Connect as an administrator. `HOST`, `PORT` and the password are under
+"Connection details" in the DigitalOcean control panel; keep the password in
+`~/.pgpass` (mode 600), never in this repository.
+
+```bash
+psql "host=HOST port=PORT dbname=mmap user=doadmin sslmode=require"
+```
+
+### Create a user
+
+At the `psql` prompt, from this directory (change the name):
+
+```
+\set editor new_name
+CREATE ROLE :"editor" LOGIN;
+\i sql/02_editor_account.sql
+\password :"editor"
+```
+
+`sql/02_editor_account.sql` limits the user to what the app needs: read, add,
+change and delete sites, and read and add history. A new user cannot sign in
+until a password is set.
+
+### Set or reset a password
+
+```
+\password "name"
+```
+
+It asks twice and does not show what you type. **Keep the double quotes**:
+without them `psql` lowercases the name, so `nitixay_NTX` is not found. Names
+are case-sensitive at the app's sign-in too. A user can change their own
+password by connecting as themselves and typing `\password`. After a change,
+they must sign out of the app and sign in again.
+
+### Remove a user
+
+To block sign-in but keep the user: `ALTER ROLE "name" NOLOGIN;`
+(`LOGIN` restores it). To delete the user:
+
+```sql
+REVOKE ALL ON "tblSite", "tblSite_history" FROM "name";
+REVOKE USAGE ON SCHEMA public FROM "name";
+DROP ROLE "name";
+```
 
 ## When the QField form changes
 
