@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
@@ -324,55 +324,101 @@ def create_app(servers=None):
         def read():
             with db.transaction(creds) as cur:
                 record, version = db.get_story(cur, story_id)
+                people = db.get_people(cur, story_id) if record and g.info["people"] else []
             if record is None:
                 abort(404)
-            return record, version
+            return record, version, people
 
         def text(value):
-            return (value or "").replace("\r\n", "\n")
+            if isinstance(value, bool):         # the Reviewed tick
+                return "1" if value else "0"
+            if value is None:
+                return ""
+            return str(value).replace("\r\n", "\n")
 
-        def show(record, values, originals, version, **extra):
+        def current_values(record, people):
+            """Every editable field on the page, as text: {form name: value}."""
+            columns = ["Translation_Note", "Editor_Notes", "Interview_Date", "Reviewed"]
+            columns += [f"{name}_{lang}" for name, _ in db.STORY_PARTS for lang in ("Lo", "En")]
+            out = {c: text(record[c]) for c in columns if c in record}
+            for person in people:
+                columns = [f"{name}_{lang}" for name, _ in db.PERSON_PARTS for lang in ("Lo", "En")]
+                for c in columns + ["Age"]:
+                    out[f"p{person['Participant_ID']}-{c}"] = text(person[c])
+            return out
+
+        def to_db(column, value):
+            if column == "Reviewed":
+                return value == "1"
+            if not value.strip():
+                return None
+            try:
+                if column == "Interview_Date":
+                    return date.fromisoformat(value.strip()).isoformat()
+                if column == "Age":
+                    return int(value)
+            except ValueError:
+                wanted = "a date (YYYY-MM-DD)" if column == "Interview_Date" else "a whole number"
+                raise ValueError(f"{column.replace('_', ' ')}: \"{value}\" is not {wanted}.")
+            return value
+
+        def show(record, people, values, originals, version, versions=None, **extra):
             parts = [(name, label) for name, label in db.STORY_PARTS if name + "_Lo" in record]
-            return render_template("story.html", record=record, parts=parts, values=values,
+            numbered, seen = [], {}
+            for person in people:
+                role = " and ".join(person["roles"]).capitalize()
+                seen[role] = seen.get(role, 0) + 1
+                pid = person["Participant_ID"]
+                numbered.append({"id": pid, "title": f"{role} {seen[role]}",
+                                 "version": (versions or {}).get(pid, person["_version"])})
+            return render_template("story.html", record=record, parts=parts, people=numbered,
+                                   person_parts=db.PERSON_PARTS, values=values,
                                    originals=originals, version=version, **extra)
 
-        record, version = read()
-        columns = [f"{name}_{lang}" for name, _ in db.STORY_PARTS for lang in ("Lo", "En")
-                   if f"{name}_{lang}" in record]
-        now = {c: text(record[c]) for c in columns}
-        ticks = "Reviewed" in record            # sql/03_story_reviewed.sql
-        if ticks:
-            now["Reviewed"] = "1" if record["Reviewed"] else "0"
+        record, version, people = read()
+        now = current_values(record, people)
         if request.method == "GET":
-            return show(record, now, now, version)
+            return show(record, people, now, now, version)
 
-        originals = {c: text(request.form.get("orig-" + c, now[c])) for c in columns}
-        values = {c: text(request.form.get(c, originals[c])) for c in columns}
-        if ticks:                               # an unticked box is not sent at all
-            originals["Reviewed"] = request.form.get("orig-Reviewed", now["Reviewed"])
+        originals = {c: text(request.form.get("orig-" + c, now[c])) for c in now}
+        values = {c: text(request.form.get(c, originals[c])) for c in now}
+        if "Reviewed" in now:                   # an unticked box is not sent at all
             values["Reviewed"] = "1" if request.form.get("Reviewed") else "0"
-        mine = {c: values[c] for c in values if values[c] != originals[c]}
+        mine = {c: values[c] for c in now if values[c] != originals[c]}
         version = request.form.get("version", "")
-        try:
-            with db.transaction(creds) as cur:
-                changes = {c: v if v.strip() else None for c, v in mine.items()}
-                if "Reviewed" in mine:
-                    changes["Reviewed"] = mine["Reviewed"] == "1"
-                db.update_story(cur, story_id, version, changes)
-        except db.Conflict:
-            record, current = read()
-            now = {c: text(record[c]) for c in columns}
-            if ticks:
-                now["Reviewed"] = "1" if record["Reviewed"] else "0"
-            flash("Not saved: this story was changed after you opened it. Check your text and save again.",
-                  "error")
-            theirs = [(c, now[c]) for c in originals if now[c] != originals[c]]
-            return show(record, dict(now, **mine), now, current, conflict=theirs, dirty=True)
-        except psycopg2.Error as e:
-            flash(str(e).strip(), "error")
-            return show(record, values, originals, version, dirty=True)
-        flash(f"Saved {len(mine)} field(s)." if mine else "Nothing had changed.", "ok")
-        return redirect(url_for("story", story_id=story_id))
+        versions = {p["Participant_ID"]: request.form.get(f"pv-{p['Participant_ID']}", "") for p in people}
+
+        story_changes, person_changes, errors = {}, {}, []
+        for name, value in mine.items():
+            who, dash, column = name.rpartition("-")
+            try:
+                if dash:
+                    person_changes.setdefault(int(who[1:]), {})[column] = to_db(column, value)
+                else:
+                    story_changes[column] = to_db(column, value)
+            except ValueError as e:
+                errors.append(str(e))
+        if not errors:
+            try:
+                with db.transaction(creds) as cur:
+                    db.update_story(cur, story_id, version, story_changes)
+                    for pid, changes in person_changes.items():
+                        db.update_person(cur, pid, versions[pid], changes)
+            except db.Conflict:
+                record, current, people = read()
+                now = current_values(record, people)
+                flash("Not saved: this story, or a person in it, was changed after you opened it. "
+                      "Check your text and save again.", "error")
+                theirs = [(c, now[c]) for c in now if c in originals and now[c] != originals[c]]
+                return show(record, people, dict(now, **mine), now, current, conflict=theirs, dirty=True)
+            except psycopg2.Error as e:
+                errors.append(str(e).strip())
+            else:
+                flash(f"Saved {len(mine)} field(s)." if mine else "Nothing had changed.", "ok")
+                return redirect(url_for("story", story_id=story_id))
+        for message in errors:
+            flash(message, "error")
+        return show(record, people, values, originals, version, versions, dirty=True)
 
     return app
 

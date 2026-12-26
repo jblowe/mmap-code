@@ -45,7 +45,8 @@
   var dirty = form.dataset.dirty === "true";
   form.addEventListener("input", function (e) {
     dirty = true;
-    if (e.target.tagName === "TEXTAREA") fit(e.target.closest("tr"));
+    var row = e.target.tagName === "TEXTAREA" && e.target.closest("tr");
+    if (row) fit(row);
   });
   form.addEventListener("submit", function () { dirty = false; });
   window.addEventListener("beforeunload", function (e) {

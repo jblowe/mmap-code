@@ -20,6 +20,10 @@ STORY_PARTS = [("Village_Name", "Village"), ("Title", "Title"),
                ("Archaeological_Sites", "Archaeological sites"),
                ("Surveyed_Sites", "Sites surveyed"),
                ("Archaeological_Evidence", "Archaeological evidence")]
+PEOPLE = sql.Identifier("tblParticipants")
+# tblParticipants columns that come in pairs: <name>_Lo and <name>_En. Age stands alone.
+PERSON_PARTS = [("Honorific", "Honorific"), ("Name", "Name"),
+                ("Occupation", "Occupation"), ("Ethnicity", "Ethnicity")]
 LAOS_NOW = "date_trunc('second', now() AT TIME ZONE 'Asia/Vientiane')"
 
 
@@ -62,7 +66,12 @@ def describe(cur):
                           AND coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false)
                           AS ok""")
     stories = cur.fetchone()["ok"]
+    cur.execute("""SELECT coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'SELECT'), false)
+                          AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'SELECT'), false)
+                          AS ok""")
+    people = cur.fetchone()["ok"]
     return {
+        "people": people,
         "stories": stories,
         "columns": columns,
         "history": "old_row" in history,
@@ -128,6 +137,32 @@ def update_story(cur, story_id, version, changes):
         sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes]
         cur.execute(sql.SQL('UPDATE {} SET {} WHERE "Story_ID" = %s').format(
             STORIES, sql.SQL(", ").join(sets)), list(changes.values()) + [story_id])
+
+
+def get_people(cur, story_id):
+    """Everyone in a story, interviewers first. A person in both roles appears once."""
+    cur.execute("""SELECT p.xmin::text AS "_version", sp."Role", p.*
+                   FROM "tblStoryParticipants" sp JOIN "tblParticipants" p USING ("Participant_ID")
+                   WHERE sp."Story_ID" = %s
+                   ORDER BY sp."Role" = 'informant', sp."Seq", p."Participant_ID" """, (story_id,))
+    people = {}
+    for row in cur.fetchall():
+        role = row.pop("Role")
+        person = people.setdefault(row["Participant_ID"], dict(row, roles=[]))
+        person["roles"].append(role)
+    return list(people.values())
+
+
+def update_person(cur, participant_id, version, changes):
+    """People are shared between stories, so each has a version of its own."""
+    cur.execute(sql.SQL('SELECT xmin::text AS v FROM {} WHERE "Participant_ID" = %s FOR UPDATE').format(
+        PEOPLE), (participant_id,))
+    row = cur.fetchone()
+    if row is None or row["v"] != version:
+        raise Conflict()
+    sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes]
+    cur.execute(sql.SQL('UPDATE {} SET {} WHERE "Participant_ID" = %s').format(
+        PEOPLE, sql.SQL(", ").join(sets)), list(changes.values()) + [participant_id])
 
 
 def by_name(info):

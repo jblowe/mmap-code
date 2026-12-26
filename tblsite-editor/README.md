@@ -22,7 +22,10 @@ machine running the app.
 ## Stories
 
 A site with a village interview has a "story" link in the list. It opens the Lao
-and English text side by side. Tick **Reviewed** when both texts are approved.
+and English text side by side,
+with the interview date, notes and the people interviewing and interviewed. A person
+is stored once, so a change to them shows in every story they are in. People cannot
+be added to or removed from a story here. Tick **Reviewed** when both texts are approved.
 The tick needs one column, added once per database:
 
 ```bash

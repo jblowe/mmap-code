@@ -266,10 +266,11 @@ def test_story_link_edit_and_conflict(client):
     try:
         first["Title_Lo"] = "ທົດສອບ <b>"
         first["Observations_En"] = "one\r\ntwo"
+        first["Translation_Note"] = "Checked by a reader."
         assert client.post(f"/story/{n}", data=first).status_code == 302
         after = story_row(n)
         assert (after["Title_Lo"], after["Observations_En"]) == ("ທົດສອບ <b>", "one\ntwo")
-        assert {k for k in after if after[k] != before[k]} == {"Title_Lo", "Observations_En"}
+        assert {k for k in after if after[k] != before[k]} == {"Title_Lo", "Observations_En", "Translation_Note"}
 
         second["Title_En"] = "mine"
         reply = client.post(f"/story/{n}", data=second).get_data(as_text=True)
@@ -288,6 +289,42 @@ def test_story_link_edit_and_conflict(client):
         del data["Reviewed"]
         assert client.post(f"/story/{n}", data=data).status_code == 302 and story_row(n)["Reviewed"] is False
     finally:
-        query('UPDATE "tblStories" SET "Title_Lo" = %s, "Title_En" = %s, "Observations_En" = %s, "Reviewed" = false '
-              'WHERE "Story_ID" = %s', before["Title_Lo"], before["Title_En"], before["Observations_En"], n)
+        query('UPDATE "tblStories" SET "Title_Lo" = %s, "Title_En" = %s, "Observations_En" = %s, "Reviewed" = false, "Translation_Note" = %s '
+              'WHERE "Story_ID" = %s', before["Title_Lo"], before["Title_En"], before["Observations_En"], before["Translation_Note"], n)
     assert client.get("/story/999999").status_code == 404
+
+
+@needs_db
+def test_story_date_and_people(client):
+    n, pid = [(r["s"], r["p"]) for r in query(
+        'SELECT "Story_ID" AS s, "Participant_ID" AS p FROM "tblStoryParticipants" '
+        'WHERE "Role" = %s ORDER BY 1, 2 LIMIT 1', "informant")][0]
+
+    def person():
+        return query('SELECT to_jsonb(t) AS r FROM "tblParticipants" t WHERE "Participant_ID" = %s', pid)[0]["r"]
+
+    before, story_before = person(), story_row(n)
+    stale = story_post(client, n)
+    try:
+        data = story_post(client, n)
+        data[f"p{pid}-Name_Lo"] = "ທ້າວ ທົດສອບ"
+        data[f"p{pid}-Age"] = "61"
+        data["Interview_Date"] = "2026-01-02"
+        data["Editor_Notes"] = "note"
+        assert client.post(f"/story/{n}", data=data).status_code == 302
+        assert (person()["Name_Lo"], person()["Age"]) == ("ທ້າວ ທົດສອບ", 61)
+        assert (story_row(n)["Interview_Date"], story_row(n)["Editor_Notes"]) == ("2026-01-02", "note")
+
+        stale[f"p{pid}-Name_En"] = "late"
+        assert "Not saved" in client.post(f"/story/{n}", data=stale).get_data(as_text=True)
+        assert person()["Name_En"] == before["Name_En"]
+
+        data = story_post(client, n)
+        data[f"p{pid}-Age"] = "old"
+        assert "not a whole number" in client.post(f"/story/{n}", data=data).get_data(as_text=True)
+        assert person()["Age"] == 61
+    finally:
+        query('UPDATE "tblParticipants" SET "Name_Lo" = %s, "Age" = %s WHERE "Participant_ID" = %s',
+              before["Name_Lo"], before["Age"], pid)
+        query('UPDATE "tblStories" SET "Interview_Date" = %s, "Editor_Notes" = %s WHERE "Story_ID" = %s',
+              story_before["Interview_Date"], story_before["Editor_Notes"], n)
