@@ -1,4 +1,4 @@
-#!/bin/bash -x
+#!/bin/bash
 #
 # nightly update of mmap resources. Runs on EC2 and on a laptop.
 #

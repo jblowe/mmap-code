@@ -1,4 +1,4 @@
-#!/bin/bash -x
+#!/bin/bash
 date
 
 if [[ ! ${CONNECT_STRING} ]]; then
