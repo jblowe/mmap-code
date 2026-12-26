@@ -1,0 +1,92 @@
+# Human decisions the import cannot derive from the documents.
+# This file is committed to a public repository: villages and sites only,
+# no informant names or story text (those go in local/review.toml).
+
+province = "Luang Prabang"      # used for villages added to tblVillage
+
+# One [[village]] per village. `name` is the tblVillage.Village_Name; `lo` lists
+# the Lao spellings found in documents. A village missing from tblVillage is added
+# with whatever optional fields are given: ethnic_group, households, population,
+# comments, aliases.
+
+[[village]]
+name = "Ban Huay Man"
+lo = ["ຫ້ວຍມັນ", "ຫ້ວຍ (ປາ) ມັນ", "ຫ້ວຍ(ປາ) ມັນ"]
+
+[[village]]
+name = "Ban Mueng Nga"
+lo = ["ເມືອງງາ"]
+
+[[village]]
+name = "Ban Chim"
+lo = ["ຈີມ"]
+ethnic_group = "Khmu, Hmong, Lowland Lao"
+households = 264
+
+[[village]]
+name = "Ban Phouvieng Noi"
+lo = ["ພູວຽງນ້ອຍ"]
+ethnic_group = "Hmong, Khmu, Lowland Lao"
+households = 250
+population = 1563
+comments = "Lao and English story texts give a different order for the majority ethnic group."
+
+[[village]]
+name = "Ban Chan Tai"
+lo = ["ຈ່ານໃຕ້"]
+
+[[village]]
+name = "Ban Pa Nor"
+lo = ["ປ່າໜໍ່"]
+ethnic_group = "Khmu"
+households = 78
+population = 521
+
+[[village]]
+name = "Ban Xieng Lek"
+lo = ["ຊຽງເຫຼັກ"]
+
+[[village]]
+name = "Ban Lang Kong-Pha Taem"
+lo = ["ລັງກອງ-ຜາແຕ້ມ"]
+ethnic_group = "Hmong, Khmu"
+households = 118
+population = 1100
+comments = "Story says more than 1,100 people."
+
+[[village]]
+name = "Ban Lak Sip"
+lo = ["ຫຼັກສິບ"]
+ethnic_group = "Khmu"
+
+[[village]]
+name = "Ban Visoun"
+lo = ["ວິຊຸນ"]
+
+# [[story]] is needed only when the defaults are wrong. `key` is the filename
+# without ".docx", "bilingle" and "_jw". Defaults: sites = [key]; village read
+# from the informant line or the top of the document.
+
+[[story]]
+key = "Ban Mueng Nga Kiln"
+village = "Ban Mueng Nga"
+
+[[story]]
+key = "Kiew Lom 1 and 2"
+sites = ["Kiew Lom 1", "Kiew Lom 2"]
+
+[[story]]
+key = "Pha Tad Kae Complex"
+sites = ["Pha Tad Kae Cave Complex"]
+
+[[story]]
+key = "Pha Xot Rockshelter"
+sites = ["Pha Xot Rock shelter"]
+
+[[story]]
+key = "Tham Keo"
+sites = ["Tham Kheo (revisited 2025)"]
+
+[[story]]
+key = "That Douk Xang"
+village = "Ban Visoun"

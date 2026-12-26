@@ -1,0 +1,5 @@
+# Story text and informant details are private; this repository is public.
+output/
+local/
+site-stories-import-plan.md
+__pycache__/

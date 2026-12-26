@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Import the site story documents. Rerunnable: the story tables are truncated and reloaded."""
+import argparse
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+import psycopg2
+
+import database
+from parse import SECTIONS, norm, parse_story
+from report import write_report
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_SOURCE = (Path.home() / "Library/CloudStorage/Box-Box/MMAP-Laos/MMAP/Luang Prabang/"
+                  "Site catalog/2025 site stories")
+
+
+def story_key(path):
+    key = re.sub(r"[\s_-]*bil[a-z]*ngle", "", path.stem, flags=re.I)
+    return re.sub(r"_jw$", "", key, flags=re.I).strip()
+
+
+def collect(source, warnings):
+    """Parse every story; where two files share a key, the newest wins."""
+    chosen, skipped = {}, []
+    paths = [p for p in sorted(source.glob("*.docx")) if not p.name.startswith("~$")]
+    for path in sorted(paths, key=lambda p: p.stat().st_mtime):
+        parsed = parse_story(path)
+        if parsed is None:
+            skipped.append(f"{path.name} (no interview found)")
+            continue
+        key = story_key(path)
+        if key in chosen:
+            skipped.append(f"{chosen[key][0].name} (older version of {path.name})")
+        chosen[key] = (path, parsed)
+    for path in source.glob("~$*.docx"):
+        warnings.append(f"{path.name}: a document is open in Word; unsaved changes are not imported")
+    return dict(sorted(chosen.items())), sorted(skipped)
+
+
+def find_village(key, parsed, cfg, override):
+    by_name = {v["name"]: v for v in cfg["village"]}
+    if override.get("village"):
+        return by_name.get(override["village"])
+    lo = parsed["lo"] or {}
+    places = [p["village"] for p in lo.get("informants", []) if p["village"]]
+    places.append(parsed["header"])
+    for place in places:
+        hits = [v for v in cfg["village"] if any(norm(n) in norm(place) for n in v["lo"])]
+        if hits:
+            return max(hits, key=lambda v: max(len(n) for n in v["lo"]))
+    return None
+
+
+def person_key(name_en, name_lo):
+    return database.name_key(name_en) if name_en else "lo:" + norm(name_lo or "")
+
+
+def merge_person(people, key, values):
+    """Later stories overwrite earlier values, so age and job are the most recent."""
+    person = people.setdefault(key, {})
+    person.update({k: v for k, v in values.items() if v not in (None, "")})
+
+
+def automatic_checks(parsed, key):
+    lo, en = parsed["lo"], parsed["en"]
+    if not lo or not en:
+        return [f"There is no {'Lao' if not lo else 'English'} text."]
+    out = []
+    for field in SECTIONS:
+        if bool(lo.get(field)) != bool(en.get(field)):
+            out.append(f"{field.replace('_', ' ').capitalize()}: filled in "
+                       f"{'Lao' if lo.get(field) else 'English'} only.")
+    if lo["date"] != en["date"]:
+        out.append(f"Interview date: Lao {lo['date']}, English {en['date']}.")
+    if len(lo["informants"]) != len(en["informants"]):
+        out.append("Different number of informants.")
+    for a, b in zip(lo["informants"], en["informants"]):
+        if a["age"] != b["age"]:
+            out.append(f"Age of {b['name']}: Lao {a['age']}, English {b['age']}.")
+    if len(lo["interviewers"]) != len(en["interviewers"]):
+        out.append(f"Interviewers: {len(lo['interviewers'])} in Lao, {len(en['interviewers'])} in English.")
+    return out
+
+
+def pair_interviewers(found, fix):
+    """Pair Lao and English interviewer names by position, from stories listing equally many."""
+    lo_for_en, en_for_lo = {}, {}
+    for _, parsed in found.values():
+        lo, en = parsed["lo"], parsed["en"]
+        if lo and en and len(lo["interviewers"]) == len(en["interviewers"]):
+            for a, b in zip(lo["interviewers"], en["interviewers"]):
+                lo_for_en.setdefault(database.name_key(fix(b)), a)
+                en_for_lo.setdefault(norm(a), fix(b))
+    return lo_for_en, en_for_lo
+
+
+def build(found, cfg, review, warnings):
+    reviews = {r["key"]: r for r in review.get("story", [])}
+    overrides = {s["key"]: s for s in cfg.get("story", [])}
+    aliases = review.get("person_aliases", {})
+    fix = lambda name: aliases.get(name, name)
+
+    lo_for_en, en_for_lo = pair_interviewers(found, fix)
+
+    stories, people, first_date = [], {}, {}
+    ordered = sorted(found.items(), key=lambda kv: str((kv[1][1]["en"] or kv[1][1]["lo"])["date"]))
+    for key, (path, parsed) in ordered:
+        lo, en = parsed["lo"] or {}, parsed["en"] or {}
+        override, rv = overrides.get(key, {}), reviews.get(key)
+        village = find_village(key, parsed, cfg, override)
+        if village is None:
+            warnings.append(f"{key}: village not recognised; add it to stories.toml")
+        when = en.get("date") or lo.get("date")
+        if when is None:
+            warnings.append(f"{key}: no interview date found")
+        elif village:
+            first_date.setdefault(village["name"], when)
+
+        story = {
+            "key": key, "source_file": path.name, "text_hash": parsed["text_hash"],
+            "village_cfg": village, "interview_date": when,
+            "title": {"en": en.get("title"), "lo": lo.get("title")},
+            "village": {"id": None, "name_en": village["name"] if village else None,
+                        "name_lo": "ບ້ານ" + village["lo"][0] if village else None},
+            "site_names": override.get("sites", [key]),
+            "checks": automatic_checks(parsed, key),
+            "differences": (rv or {}).get("differences", []),
+            "remarks": (rv or {}).get("remarks", []),
+        }
+        if rv is None:
+            story["review_status"] = "new story, Lao and English not yet compared"
+        elif rv.get("reviewed") != parsed["text_hash"]:
+            story["review_status"] = f"document changed since it was reviewed (text_hash {parsed['text_hash']})"
+        else:
+            story["review_status"] = "reviewed"
+
+        translated = []
+        for field in SECTIONS:
+            english = en.get(field)
+            if not english and not parsed["en"]:
+                english = (rv or {}).get("translation", {}).get(field)
+                if english:
+                    translated.append(field)
+                elif lo.get(field):
+                    warnings.append(f"{key}: {field} needs an English translation")
+            story[field] = {"en": english, "lo": lo.get(field)}
+
+        story["editor_notes"] = (
+            [f"Word comment: {c}" for c in parsed["comments"]]
+            + en.get("extra", []) + lo.get("extra", [])
+            + [p["remark"] for p in en.get("informants", []) + lo.get("informants", []) if p["remark"]]
+            + story["differences"] + story["remarks"]
+            + ([f"Translated from Lao by the reviewer: {', '.join(translated)}"] if translated else []))
+
+        # informants: Lao and English entries correspond by position
+        story["informant_keys"], story["informants"] = [], []
+        li, ei = lo.get("informants", []), en.get("informants", [])
+        for i in range(max(len(li), len(ei))):
+            a = li[i] if i < len(li) else {}
+            b = ei[i] if i < len(ei) else {}
+            values = {"age": b.get("age") or a.get("age")}
+            for f in ("honorific", "name", "occupation", "ethnicity"):
+                values[f + "_lo"], values[f + "_en"] = a.get(f), b.get(f)
+            values["name_en"] = fix(values["name_en"])
+            pk = person_key(values["name_en"], values["name_lo"])
+            merge_person(people, pk, values)
+            story["informant_keys"].append(pk)
+            story["informants"].append(values)
+
+        # interviewers: everyone named in either language
+        story["interviewer_keys"], story["interviewers"] = [], []
+        named = [(fix(n), lo_for_en.get(database.name_key(fix(n)))) for n in en.get("interviewers", [])]
+        listed = {database.name_key(n) for n, _ in named}
+        for n in lo.get("interviewers", []):
+            name_en = en_for_lo.get(norm(n))
+            if name_en:
+                if database.name_key(name_en) not in listed:
+                    named.append((name_en, n))
+            elif not en.get("interviewers"):
+                named.append((None, n))
+            elif len(lo["interviewers"]) != len(en["interviewers"]):
+                warnings.append(f"{key}: could not pair the Lao interviewer name {n}")
+        for name_en, name_lo in named:
+            pk = person_key(name_en, name_lo)
+            merge_person(people, pk, {"name_en": name_en, "name_lo": name_lo})
+            if pk not in story["interviewer_keys"]:
+                story["interviewer_keys"].append(pk)
+                story["interviewers"].append({"name_en": name_en, "name_lo": name_lo})
+        stories.append(story)
+    return stories, people, first_date
+
+
+def write_json(outdir, stories):
+    folder = outdir / "stories"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("story *.json"):
+        old.unlink()
+    for s in stories:
+        village = (s["village"]["name_en"] or "unknown").replace(" ", "_")
+        doc = {k: s[k] for k in ("source_file", "text_hash", "village", "title")}
+        doc["sites"] = s["site_names"]
+        doc["interview_date"] = str(s["interview_date"]) if s["interview_date"] else None
+        for k in ("informants", "interviewers", *SECTIONS, "editor_notes"):
+            doc[k] = s[k]
+        name = f"story {village} {doc['interview_date']} {s['key']}.json"
+        (folder / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE, help="folder of story .docx files")
+    ap.add_argument("--dsn", default="dbname=mmap", help="Postgres connection string")
+    ap.add_argument("--output", type=Path, default=HERE / "output")
+    ap.add_argument("--review", type=Path, default=HERE / "local/review.toml")
+    ap.add_argument("--dry-run", action="store_true", help="write files but roll the database back")
+    args = ap.parse_args()
+
+    cfg = tomllib.loads((HERE / "stories.toml").read_text(encoding="utf-8"))
+    review = tomllib.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else {}
+    warnings = [] if review else [f"{args.review} not found: no reviewed differences"]
+
+    found, skipped = collect(args.source, warnings)
+    if not found:
+        sys.exit(f"No stories found in {args.source}; database left unchanged.")
+    stories, people, first_date = build(found, cfg, review, warnings)
+
+    conn = psycopg2.connect(args.dsn)
+    try:
+        with conn.cursor() as cur:
+            used = {s["village_cfg"]["name"]: s["village_cfg"] for s in stories if s["village_cfg"]}
+            database.resolve_villages(cur, list(used.values()), cfg["province"], first_date, warnings)
+            for s in stories:
+                s["village"]["id"] = s["village_cfg"]["id"] if s["village_cfg"] else None
+                s["site_ids"] = database.match_sites(cur, s["site_names"], warnings, s["key"])
+            database.reload_tables(cur, stories, people)
+            added = database.added_villages(cur)
+        new = [v for v in used.values() if v.get("new")]
+        if args.dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
+    finally:
+        conn.close()
+
+    write_json(args.output, stories)
+    report = args.output / "Site stories - Lao-English differences.docx"
+    write_report(report, stories, added, skipped, warnings)
+
+    print(f"{'DRY RUN (rolled back): ' if args.dry_run else ''}{len(stories)} stories, "
+          f"{len(people)} participants")
+    print(f"Villages added this run: {len(new)}" + "".join(f"\n  {v['id']}  {v['name']}" for v in new))
+    for s in stories:
+        if s["review_status"] != "reviewed":
+            print(f"REVIEW {s['key']}: {s['review_status']}")
+    for w in warnings:
+        print("WARNING", w)
+    print("Output:", args.output)
+
+
+if __name__ == "__main__":
+    main()

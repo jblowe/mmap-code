@@ -1,0 +1,38 @@
+# site-stories
+
+Imports the village interview documents (.docx, Lao and English) into the MMAP database.
+
+```bash
+python3 import_stories.py --dry-run   # writes the output files, leaves the database unchanged
+python3 import_stories.py             # reloads the story tables in the local `mmap` database
+python3 -m unittest discover -s tests
+```
+
+Options: `--source` (document folder, defaults to the Box "2025 site stories" folder),
+`--dsn` (default `dbname=mmap`), `--output`, `--review`. Needs `requirements.txt`.
+
+## What a run does
+
+- Reads every `.docx` that holds an interview. Where two files have the same name apart from
+  "bilingle" or "_jw", the newest is used.
+- **Truncates and reloads** `tblStories`, `tblParticipants`, `tblStoryParticipants` and
+  `tblStorySites` in one transaction. Edits made to these tables by hand are lost: change the
+  documents or the files below. IDs can differ between runs.
+- Adds villages listed in `stories.toml` that are missing from `tblVillage` (never removes or
+  updates one). Added rows have a `Comments` value starting "Added by site-stories import".
+- Writes, in `output/` (gitignored): one JSON file per story, and
+  `Site stories - Lao-English differences.docx`. Both are overwritten.
+
+## When new stories arrive
+
+1. Run with `--dry-run` and read the warnings.
+2. A new village goes in `stories.toml` (name and Lao spelling); site names that differ from
+   the filename go there too.
+3. Compare the Lao and English text and record differences in `local/review.toml`, with the
+   `text_hash` printed by the run. Until then the report lists the story as needing review:
+   the script's own checks find missing sections, dates, ages and counts, not differences
+   in meaning.
+4. A story with no English is flagged; a translation can be supplied in `local/review.toml`.
+
+`local/` is gitignored because this repository is public. It is the only copy of the review
+notes, so back it up.
