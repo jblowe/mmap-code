@@ -3,7 +3,7 @@
 {% block content %}
 <div class="title"><h1>{{ record.Village_Name_En or "Story " ~ record.Story_ID }}
   <span class="muted">story {{ record.Story_ID }}</span></h1>
-  <a class="button back push" href="{{ url_for('sites') }}">Back</a></div>
+  <a class="button back push" href="{{ url_for('sites') }}">&larr; Back</a></div>
 {% if conflict %}<div class="flash warn">Changed by someone else (their text):
 {% for column, value in conflict %}
 <strong>{{ column }}</strong>: {{ value }}{% endfor %}</div>{% endif %}

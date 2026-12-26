@@ -43,7 +43,7 @@ th[aria-sort="descending"] button::after { content: " \25BC"; font-size: .7em; }
 .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .group { grid-column: 1 / -1; }
 .group.titled { border: 1px solid #ddd; border-radius: 8px; padding: 0 .8rem .8rem; }
-.savebar { position: sticky; bottom: 0; background: #fafaf8; border-top: 1px solid #ddd; padding: .7rem 0; margin-top: 1rem; display: flex; gap: 1rem; align-items: center; }
+.savebar { position: sticky; bottom: 0; z-index: 2; background: #fafaf8; border-top: 1px solid #ddd; padding: .7rem 0; margin-top: 1rem; display: flex; gap: 1rem; align-items: center; }
 @media (max-width: 34rem) { .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* the list gets more room than the form */
 main:has(#site-list) { max-width: 90rem; }
@@ -64,7 +64,8 @@ table.story textarea { display: block; width: 100%; box-sizing: border-box; resi
 .meta .when { width: 12rem; }
 .meta .translation { flex: 1 1 20rem; }
 .meta .check { align-self: flex-end; }
-main:has(#story-form) .title .back { margin-right: .8rem; }
+main:has(#story-form) .title .back { margin-right: .8rem; padding: .45rem 1.3rem; background: var(--banner); border: 2px solid var(--accent); color: var(--accent); font-weight: 600; }
+main:has(#story-form) .title .back:hover { background: var(--accent); color: #fff; }
 /* one line per person: honorific, name, occupation, ethnicity */
 .person { display: grid; gap: .4rem; grid-template-columns: minmax(4.2rem, .5fr) minmax(0, 1.76fr) minmax(0, 1.44fr) minmax(0, 1fr); }
 .person label { grid-row: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
