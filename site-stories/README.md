@@ -11,6 +11,13 @@ python3 -m unittest discover -s tests
 Options: `--source` (document folder, defaults to the Box "2025 site stories" folder),
 `--dsn` (default `dbname=mmap`), `--output`, `--review`. Needs `requirements.txt`.
 
+## Where to run it
+
+Only on a computer that can read the Box folder of story documents and has `local/review.toml`.
+It is not part of `update_mmap.sh`, which only reads the story tables from its database to add
+story links to the Site Catalog. For those links to appear in the published catalog, load the
+live database with `--dsn` (keep the password in `~/.pgpass`).
+
 ## What a run does
 
 - Reads every `.docx` that holds an interview. Where two files have the same name apart from

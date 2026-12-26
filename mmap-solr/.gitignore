@@ -30,6 +30,9 @@ files-to-convert-converted.txt
 # load_tablet_gis.sh scratch input
 csvtoload.csv
 
+# export_stories.py output: names and interviews, never commit
+mmap-stories.json
+
 # generate_site_catalog.py (make_report.py) deliverable
 site_report.html
 

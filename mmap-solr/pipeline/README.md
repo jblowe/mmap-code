@@ -37,7 +37,8 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh FOLDER "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv [--dry-run]`. Runs `load_tablet_sites.py`; see "Tablet records" below. |
 | 3 | `reload_artifacts_core.sh` | `./pipeline/reload_artifacts_core.sh mmap`. Reads `sql-generator/solr_sql/*.sql` (see `../sql-generator/README.md` for how those are generated/maintained, and for what gets loaded). `add_analysis_fields.py` adds analysis fields to object records before they are posted. |
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
-| 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws>`. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |
+| 4a | `export_stories.py` | `python3 pipeline/export_stories.py "$CONNECT_STRING" > mmap-stories.json`. The village interviews loaded by [`site-stories`](../../site-stories/); empty if the database has no story tables. |
+| 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws> [mmap-stories.json]`. Sites with a story get an "open story" link and a "story" link in the alphabetical table of contents. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |
 
 ## Validation report
 

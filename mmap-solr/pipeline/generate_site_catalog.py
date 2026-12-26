@@ -12,6 +12,18 @@ import re
 from typing import Dict, List, Tuple
 
 from load_tablet_sites import day_of  # reads the date formats in Site_Date
+from story_pages import STORY_SCRIPT, render_template, story_link
+
+# village interview stories, keyed by site id (Record_No); see export_stories.py
+STORIES: Dict[str, list] = {}
+
+
+def has_story(row: dict) -> bool:
+    return (row.get("id") or "") in STORIES
+
+
+def toc_story_link(row: dict) -> str:
+    return f' {story_link(row["id"], "story")}' if has_story(row) else ""
 
 
 # --- Front/back matter
@@ -283,7 +295,7 @@ def render_metadata_column(row: dict) -> str:
         if not field:
             continue
         v = (row.get(field) or "").strip()
-        if not v:
+        if not v and not (field == "vill_name_s" and has_story(row)):
             continue
         current_rows.append((label, v))
 
@@ -358,10 +370,13 @@ def render_metadata_column(row: dict) -> str:
         else:
             html_parts.append('<table class="meta-table"><tbody>')
             for label, value in rows:
+                cell = meta_value(value)
+                if label == "Nearest Village:" and has_story(row):
+                    cell += " " + story_link(row["id"], "open story")
                 html_parts.append(
                     "<tr>"
                     f"<th class='meta-label'>{escape(label)}</th>"
-                    f"<td class='meta-value'>{meta_value(value)}</td>"
+                    f"<td class='meta-value'>{cell}</td>"
                     "</tr>"
                 )
             html_parts.append("</tbody></table>")
@@ -466,7 +481,7 @@ def render_index_alpha(rows: List[dict]) -> str:
         raw = (row.get("site_date_s") or "").strip()
         day = day_of(raw)
         # show a date we cannot read as it is, rather than dropping it
-        items.append((site, anchor, day.isoformat() if day else raw))
+        items.append((site, anchor, day.isoformat() if day else raw, toc_story_link(row)))
 
     items.sort(key=lambda x: x[0].lower())
 
@@ -484,10 +499,11 @@ def render_index_alpha(rows: List[dict]) -> str:
 
     for col in cols:
         parts.append('<td class="alpha-index-col"><ul class="alpha-index-ul">')
-        for site, anchor, recorded in col:
+        for site, anchor, recorded, story in col:
             site_link = f'<a href="#{escape(anchor)}">{escape(site)}</a>'
             date = f' <span class="alpha-date">({escape(recorded)})</span>' if recorded else ''
-            parts.append(f'<li>{site_link}{date}</li>')
+            tail = f' <span class="alpha-tail">{date.lstrip()}{story}</span>' if story else date
+            parts.append(f'<li>{site_link}{tail}</li>')
         parts.append('</ul></td>')
     parts.append('</tr></table>')
     parts.append('</div>')
@@ -576,8 +592,9 @@ def render_all_sites_map(rows: List[dict]) -> str:
 
 
 def main():
-    if len(sys.argv) != 3:
-        print("Usage: python generate_site_catalog.py merged_sites.tsv <local|aws> > report.html", file=sys.stderr)
+    if len(sys.argv) not in (3, 4):
+        print("Usage: python generate_site_catalog.py merged_sites.tsv <local|aws> [stories.json] > report.html",
+              file=sys.stderr)
         sys.exit(1)
 
     global URL_PREFIX
@@ -593,6 +610,13 @@ def main():
     with open(path, encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f, delimiter="\t")
         rows = list(reader)
+
+    if len(sys.argv) == 4:
+        try:
+            with open(sys.argv[3], encoding="utf-8") as f:
+                STORIES.update(json.load(f))
+        except (OSError, ValueError) as e:
+            print(f"no story links: cannot read {sys.argv[3]}: {e}", file=sys.stderr)
 
     print("<!DOCTYPE html><html><head><meta charset='utf-8'>")
     print("<title>Site Report</title>")
@@ -625,6 +649,8 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
 .img-small-row a { flex: 0 0 calc((100% - 12px)/3); max-width: calc((100% - 12px)/3); display: block; }
 .img-small { width: 100%; max-width: 100%; border: 1px solid #ccc; border-radius: 2px; height: auto; padding: 2px; }
 .img-all-wrap { text-align: right; margin-bottom: 4px; }
+.story-link, .alpha-tail { white-space: nowrap; }
+.meta-value .story-link { margin-left: 2em; }
 /* ----- Print / PDF optimization ----- */
 @media print {
     .page-break { break-after: page; page-break-after: always; }
@@ -641,6 +667,7 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
     .meta-table { margin-bottom: 3px; }
     .geo-map-thumb { max-width: 90px; }
     .geo-iframe { display: none !important; }
+    .story-link { display: none; }
     .all-sites-iframe { width: 1000px; max-width: 100%; height: 75vh; border: 0; display: block; margin: 0 auto; }
     .all-sites-map { width: 1000px; max-width: 100%; height: calc(100vh - 180px); min-height: 700px; border: 1px solid #ccc; margin: 0 auto; }
     .map-note { font-size: 0.95em; margin: 8px 0 10px 0; }
@@ -665,7 +692,10 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
     print('<div class="page-break"></div>')
     for row in rows:
         print(render_site_div(row))
+        if has_story(row):
+            print(render_template(row["id"], row.get("site_name_s", ""), STORIES[row["id"]]))
     print(IMG_POPUP_OVERLAY)
+    print(STORY_SCRIPT)
     print("</div></body></html>")
 
 

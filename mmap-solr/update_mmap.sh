@@ -72,7 +72,8 @@ time ./pipeline/reload_artifacts_core.sh mmap >> mmap-reload-artifacts.txt 2>&1
 time ./pipeline/reload_sites_core.sh "${PHOTO_DIR}/derivatives" >> mmap-reload-sites.txt 2>&1
 
 # regenerate site catalog, but leave it in the runtime directory
-python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" > site_report.html
+python3 pipeline/export_stories.py "$CONNECT_STRING" > mmap-stories.json
+python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json > site_report.html
 
 # report inconsistencies in the data, to reports/validation.md and .txt
 validate
