@@ -26,7 +26,7 @@
   var form = document.getElementById("story-form");
   if (!form) return;
   var list = sessionStorage.getItem("list:" + document.getElementById("steps-db").dataset.db);
-  if (list) document.getElementById("back").href = list;
+  if (list) document.querySelectorAll("a.back").forEach(function (a) { a.href = list; });
 
   function fit(row) {
     var boxes = Array.from(row.querySelectorAll("textarea"));

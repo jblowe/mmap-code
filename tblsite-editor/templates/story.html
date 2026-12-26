@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Story: {{ record.Village_Name_En or record.Story_ID }}{% endblock %}
 {% block content %}
-<h1>{{ record.Village_Name_En or "Story " ~ record.Story_ID }}
+<div class="title"><h1>{{ record.Village_Name_En or "Story " ~ record.Story_ID }}
   <span class="muted">story {{ record.Story_ID }}</span></h1>
+  <a class="button back push" href="{{ url_for('sites') }}">Back</a></div>
 {% if conflict %}<div class="flash warn">Changed by someone else (their text):
 {% for column, value in conflict %}
 <strong>{{ column }}</strong>: {{ value }}{% endfor %}</div>{% endif %}
@@ -29,7 +30,8 @@
   {% if "Editor_Notes" in values %}
   {{ was("Editor_Notes") }}
   <label class="note">Editor notes
-    <input name="Editor_Notes" value="{{ values.Editor_Notes }}" {{ no_fill }}></label>
+    <textarea name="Editor_Notes" rows="2" {{ no_fill }}>
+{{ values.Editor_Notes }}</textarea></label>
   {% endif %}
   <table class="story">
     <thead><tr><th scope="col">Lao</th><th scope="col">English</th></tr></thead>
@@ -50,8 +52,9 @@
       {% for lang, code in [("Lo", "lo"), ("En", "en")] %}
         <td><div class="person">
         {% for part, what in person_parts %}
-          {% set column = "p" ~ person.id ~ "-" ~ part ~ "_" ~ lang %}
-          <label>{{ what }}{{ was(column) }}<input name="{{ column }}" lang="{{ code }}" value="{{ values[column] }}" {{ no_fill }}></label>
+          {# LastPass ignores its opt-out on anything called "name": post it as "Called" and draw the label from CSS #}
+          {% set column = "p" ~ person.id ~ "-" ~ ("Called" if part == "Name" else part) ~ "_" ~ lang %}
+          <label>{% if part == "Name" %}<span class="name-label"></span>{% else %}{{ what }}{% endif %}{{ was(column) }}<input name="{{ column }}" lang="{{ code }}" value="{{ values[column] }}" {{ no_fill }}></label>
         {% endfor %}
         </div></td>
       {% endfor %}
@@ -79,7 +82,7 @@
     {% endfor %}
     </tbody>
   </table>
-  <div class="savebar"><button class="primary">Save</button> <a class="button" id="back" href="{{ url_for('sites') }}">Back</a>
+  <div class="savebar"><button class="primary">Save</button> <a class="button back" href="{{ url_for('sites') }}">Back</a>
   </div>
 </form>
 <div id="steps-db" data-db="{{ server }}" hidden></div>

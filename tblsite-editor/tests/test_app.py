@@ -308,7 +308,7 @@ def test_story_date_and_people(client):
     stale = story_post(client, n)
     try:
         data = story_post(client, n)
-        data[f"p{pid}-Name_Lo"] = "ທ້າວ ທົດສອບ"
+        data[f"p{pid}-Called_Lo"] = "ທ້າວ ທົດສອບ"
         data[f"p{pid}-Age"] = "61"
         data["Interview_Date"] = "2026-01-02"
         data["Editor_Notes"] = "note"
@@ -316,7 +316,7 @@ def test_story_date_and_people(client):
         assert (person()["Name_Lo"], person()["Age"]) == ("ທ້າວ ທົດສອບ", 61)
         assert (story_row(n)["Interview_Date"], story_row(n)["Editor_Notes"]) == ("2026-01-02", "note")
 
-        stale[f"p{pid}-Name_En"] = "late"
+        stale[f"p{pid}-Called_En"] = "late"
         assert "Not saved" in client.post(f"/story/{n}", data=stale).get_data(as_text=True)
         assert person()["Name_En"] == before["Name_En"]
 
@@ -350,7 +350,7 @@ def test_add_and_remove_people(client):
         [(pid, added)] = links() - start
         assert added == role
         data = story_post(client, n)
-        data[f"p{pid}-Name_En"] = "Test person"
+        data[f"p{pid}-Called_En"] = "Test person"
         data["do"] = f"remove:{role}:{pid}"
         reply = client.post(f"/story/{n}", data=data, follow_redirects=True).get_data(as_text=True)
         assert "details were deleted" in reply and links() == start and not exists(pid)

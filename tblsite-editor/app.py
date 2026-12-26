@@ -363,12 +363,11 @@ def create_app(servers=None):
             columns = ["Translation_Note", "Editor_Notes", "Interview_Date", "Reviewed"]
             columns += [f"{name}_{lang}" for name, _ in db.STORY_PARTS for lang in ("Lo", "En")]
             out = {c: text(record[c]) for c in columns if c in record}
-            if "Editor_Notes" in out:           # a one-line box would silently drop line breaks
-                out["Editor_Notes"] = " · ".join(x for x in out["Editor_Notes"].splitlines() if x.strip())
             for person in people:
                 columns = [f"{name}_{lang}" for name, _ in db.PERSON_PARTS for lang in ("Lo", "En")]
                 for c in columns + ["Age"]:
-                    out[f"p{person['Participant_ID']}-{c}"] = text(person[c])
+                    # the page says "Called", not "Name", to keep password managers away
+                    out[f"p{person['Participant_ID']}-{c.replace('Name_', 'Called_')}"] = text(person[c])
             return out
 
         def to_db(column, value):
@@ -436,6 +435,7 @@ def create_app(servers=None):
             who, dash, column = name.rpartition("-")
             try:
                 if dash:
+                    column = column.replace("Called_", "Name_")
                     person_changes.setdefault(int(who[1:]), {})[column] = to_db(column, value)
                 else:
                     story_changes[column] = to_db(column, value)
