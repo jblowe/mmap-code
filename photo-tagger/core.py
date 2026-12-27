@@ -322,6 +322,23 @@ def output_root(folder):
             return folder
 
 
+def already_there(paths, root):
+    """
+    {path: [folders]} for each photo in paths whose name another file under root
+    already has, whatever its folder. The photo's own file does not count.
+    """
+    root = Path(root).resolve()
+    by_name = {}
+    for found in find_images([root]):
+        by_name.setdefault(found.name.casefold(), []).append(found)
+    clashes = {}
+    for path in map(Path, paths):
+        others = [p for p in by_name.get(path.name.casefold(), []) if not os.path.samefile(p, path)]
+        if others:
+            clashes[path] = [p.parent.relative_to(root).as_posix() for p in others]
+    return clashes
+
+
 def place(source, root, folder, write):
     """
     Put the photo, with the tags in write, into root/folder. Returns (path, what

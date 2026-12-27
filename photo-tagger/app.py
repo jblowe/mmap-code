@@ -492,7 +492,20 @@ class Window(QMainWindow):
             question += f"\n{moved} already in this folder will be updated or moved."
         if replaced:
             question += f"\nThe author in {replaced} of them will be replaced."
-        if QMessageBox.question(self, APP_NAME, question) != QMessageBox.Yes:
+        clashes = core.already_there([row.photo["path"] for row, _, _ in plans], root)
+        if clashes:
+            listed = [f"{path.name} is in {', '.join(folders)}" for path, folders in clashes.items()]
+            if len(listed) > 8:
+                listed[8:] = [f"and {len(listed) - 8} more"]
+            question = (f"WARNING: {len(clashes)} of these photos have the name of a file already "
+                        f"in this folder:\n\n" + "\n".join(listed) +
+                        f"\n\nNothing will be overwritten, but you may get duplicates.\n\n"
+                        f"{question}\n\nSave anyway?")
+            answer = QMessageBox.warning(self, APP_NAME, question,
+                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        else:
+            answer = QMessageBox.question(self, APP_NAME, question)
+        if answer != QMessageBox.Yes:
             return
         progress = QProgressDialog("Saving…", "Stop", 0, len(plans), self)
         progress.setWindowModality(Qt.WindowModal)

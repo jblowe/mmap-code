@@ -122,6 +122,17 @@ class Filing(unittest.TestCase):
             kept = sorted(p.name for p in (top / "out" / "Unclassified").iterdir())
             self.assertEqual(kept, ["a.jpg", "a_2.jpg"])
 
+    def test_same_name_anywhere_in_the_destination_is_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder).resolve()
+            new, old = top / "card" / "a.JPG", top / "out" / "2020_01_01 X" / "People" / "a.jpg"
+            for path in (new, old):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"x")
+            self.assertEqual(core.already_there([new], top / "out"),
+                             {new: ["2020_01_01 X/People"]})
+            self.assertEqual(core.already_there([old], top / "out"), {})
+
     def test_choosing_a_folder_inside_the_destination(self):
         root = Path("/x/out").resolve()
         for inside in ("", "Unclassified", "2026_12_03 Tham Din", "2026_12_03 Tham Din/People"):

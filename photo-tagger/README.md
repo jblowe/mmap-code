@@ -21,7 +21,9 @@ site listed for that date and a subject from the list; otherwise to
 `Unclassified` folder (or the whole destination) on the app and save to the same
 destination: photos already filed there are moved, not duplicated. All others
 are copied, and the originals are never changed. Nothing is overwritten; a
-different photo with the same name gets `_2`.
+different photo with the same name gets `_2`. Saving into a folder that already
+has photos merges with it, and warns first if any of them has the same name as
+one being saved, in whatever subfolder.
 
 * **Author** shows the short name; the full name in Latin, Lao and Thai is
   written into the photo. A **red** outline means the photo already names
