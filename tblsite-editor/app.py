@@ -233,6 +233,18 @@ def create_app(servers=None):
             abort(404)
         return record, version
 
+    def why(creds, error, values, record_no=None):
+        """A database refusal, in words, for a repeated name or short ID."""
+        index = error.diag.constraint_name
+        if index not in db.UNIQUE:
+            return str(error).strip()
+        column, what, _ = db.UNIQUE[index]
+        with db.read(creds) as cur:
+            other = db.holder(cur, index, values.get(column), record_no)
+        whose = f"Record {other['Record_No']} \u201c{other['Site_Name']}\u201d" if other else "Another site"
+        return (f"Nothing was saved. {whose} already has this {what}: \u201c{values.get(column)}\u201d. "
+                f"Choose a different one.")
+
     @app.route("/site/new", methods=["GET", "POST"])
     @signed_in
     def new_site(creds):
@@ -253,7 +265,7 @@ def create_app(servers=None):
                 with db.transaction(creds) as cur:
                     record_no = db.insert(cur, g.info, new)
             except psycopg2.Error as e:
-                errors.append(str(e).strip())
+                errors.append(why(creds, e, new))
             else:
                 flash(f"Added record {record_no}.", "ok")
                 return redirect(url_for("site", record_no=record_no))
@@ -288,7 +300,7 @@ def create_app(servers=None):
                 flash("Not saved: this record was changed after you opened it.", "error")
                 return show(record, dict(now, **mine), now, current, conflict=others)
             except psycopg2.Error as e:
-                errors.append(str(e).strip())
+                errors.append(why(creds, e, changes, record_no))
             else:
                 flash(f"Saved {len(changes)} field(s)." if changes else "Nothing had changed.", "ok")
                 return redirect(url_for("site", record_no=record_no))

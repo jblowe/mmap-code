@@ -19,6 +19,13 @@ Without settings, only `mmap` on this computer is offered. To add others, copy
 it). Restart the app. The database server must also accept connections from the
 machine running the app.
 
+## No two sites with one name
+
+`../mmap-solr/database/2026-12-27_unique_site_names.sql` makes site names and
+short IDs unique, ignoring case (and, for names, spaces and punctuation). With
+it installed, saving a name or short ID that another site has is refused, with a
+message naming that site.
+
 ## Stories
 
 A site with a village interview has a "story" link in the list. It opens the Lao

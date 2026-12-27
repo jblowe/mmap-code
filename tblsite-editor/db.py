@@ -297,6 +297,24 @@ def remove_person(cur, story_id, role, participant_id):
     return cur.rowcount == 1
 
 
+# the unique indexes of mmap-solr/database/2026-12-27_unique_site_names.sql:
+# index name: (column, what the user calls it, how its values are compared)
+UNIQUE = {
+    "tblSite_name_unique": ("Site_Name", "name", "lower(regexp_replace({}, '[^[:alnum:]]', '', 'g'))"),
+    "tblSite_short_unique": ("Site_Short", "short ID", "lower(trim({}))"),
+}
+
+
+def holder(cur, index, value, record_no=None):
+    """The other record that has this name or short ID, or None."""
+    column, _, rule = UNIQUE[index]
+    cur.execute(sql.SQL('SELECT "Record_No", "Site_Name" FROM {} WHERE {} = {} AND {} IS DISTINCT FROM %s '
+                        'ORDER BY 1 LIMIT 1').format(
+        TABLE, sql.SQL(rule).format(sql.Identifier(column)), sql.SQL(rule).format(sql.SQL("%s")),
+        sql.Identifier(KEY)), (value, record_no))
+    return cur.fetchone()
+
+
 def by_name(info):
     name = sql.Identifier("Site_Name" if "Site_Name" in info["columns"] else KEY)
     return sql.SQL("lower({}::text), {}").format(name, sql.Identifier(KEY))

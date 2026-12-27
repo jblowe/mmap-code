@@ -21,3 +21,6 @@ Run the column script before using the updated
 `pipeline/tablet_to_postgres_columns.csv`, or the tablet load will fail.
 
 `../pipeline/sites_for_report_view.sql` recreates the view behind the Site Catalog.
+
+`2026-12-27_unique_site_names.sql` makes `Site_Name` and `Site_Short` unique in
+`tblSite`. Rename duplicates first; it changes nothing while there are any.

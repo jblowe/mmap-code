@@ -22,6 +22,12 @@ A record matching no row is inserted, with "Load_Status" set to one of:
              letter or Upper/Lower/North... are taken to be neighbouring sites.
   invalid    no name, or coordinates missing or outside Laos and Thailand
 
+No two rows may share a name (ignoring case, spaces and punctuation) or a short
+ID (ignoring case). A new row whose name is taken is added with the time in
+brackets, "Kiew Lom 2 [20261227094500]", and marked duplicate; a taken short ID
+gets a number, "TPKN-2". A record that adds nothing to a row of the same name is
+not added at all. The bracketed time is ignored when names are compared.
+
 To reject a loaded row, leave it marked rather than deleting it, or it comes
 back on the next run.
 """
@@ -70,8 +76,25 @@ def fingerprint(record):
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
-def plain_name(name):
+STAMP = re.compile(r"\s*\[\d{14}\]\s*$")   # added to make a repeated name unique
+
+
+def unstamped(name):
+    return STAMP.sub("", name or "")
+
+
+def name_key(name):
+    """What must be unique in Site_Name: the same as the database index."""
     return "".join(c for c in (name or "").lower() if c.isalnum())
+
+
+def short_key(short):
+    return (short or "").strip().lower()
+
+
+def plain_name(name):
+    """For matching: a name without its stamp."""
+    return name_key(unstamped(name))
 
 
 def similar(a, b):
@@ -87,7 +110,7 @@ def similar(a, b):
 
 def split_qualifier(name):
     """'Tham Viet B' -> (['tham', 'viet'], ['b'])."""
-    words = re.findall(r"\d+|[^\W\d_]+", (name or "").lower())
+    words = re.findall(r"\d+|[^\W\d_]+", unstamped(name).lower())
     end = len(words)
     while end > 1 and (words[end - 1].isdigit() or len(words[end - 1]) == 1
                        or words[end - 1] in QUALIFIERS):
@@ -179,7 +202,37 @@ def same(column, a, b):
 
 def adds_nothing(record, row):
     return all(same(k, v, row.get(k)) for k, v in record.items()
-               if canonical(v) and k != "Last_Modified")
+               if canonical(v) and k != "Last_Modified"
+               and not (k == "Site_Name" and plain_name(v) == plain_name(row.get(k))))
+
+
+def taken(column, value, rows, but=None):
+    """Whether another row already has this name or short ID."""
+    key = name_key if column == "Site_Name" else short_key
+    wanted = key(value)
+    return bool(wanted) and any(key(r.get(column)) == wanted for r in rows if r is not but)
+
+
+def make_unique(record, rows, now):
+    """A record ready to add, and what had to be changed."""
+    out, notes = dict(record), []
+    name = record.get("Site_Name")
+    if taken("Site_Name", name, rows):
+        when = now
+        while True:
+            out["Site_Name"] = f"{unstamped(name).strip()} [{when:%Y%m%d%H%M%S}]"
+            if not taken("Site_Name", out["Site_Name"], rows):
+                break
+            when += timedelta(seconds=1)
+        notes.append(f"name taken, added as '{out['Site_Name']}'")
+    short = record.get("Site_Short")
+    if taken("Site_Short", short, rows):
+        number = 2
+        while taken("Site_Short", f"{str(short).strip()}-{number}", rows):
+            number += 1
+        out["Site_Short"] = f"{str(short).strip()}-{number}"
+        notes.append(f"short ID '{short}' taken, added as '{out['Site_Short']}'")
+    return out, notes
 
 
 def classify(record, rows):
@@ -308,6 +361,12 @@ def main():
                            and not (k in NEVER_CLEARED and not canonical(v))]
                 if incoming and (current is None or incoming > current):
                     changes = {k: record[k] for k in differs}
+                    # never take a name or short ID that another row has
+                    for column in ("Site_Name", "Site_Short"):
+                        if column in changes and taken(column, changes[column], rows, but=match):
+                            print(f"kept      Record_No {match['Record_No']}  {column} '{match.get(column)}': "
+                                  f"'{changes.pop(column)}' is taken")
+                            differs.remove(column)
                     changes.update(Last_Modified=record["Last_Modified"], Load_Hash=digest)
                     update(match["Record_No"], changes)
                     match.update(changes)
@@ -327,8 +386,18 @@ def main():
                     reason = "no Last_Modif" if not incoming else "not newer than the database"
                     counts[f"ignored, {reason}"] += 1
                     print(f"ignored   Record_No {match['Record_No']}  {label}  {reason}; differs in {', '.join(differs)}")
+            elif any(plain_name(r.get("Site_Name")) == plain_name(record.get("Site_Name"))
+                     and plain_name(record.get("Site_Name")) and adds_nothing(record, r)
+                     for r in rows):
+                counts["adds nothing"] += 1
+                seen.add(digest)
             else:
-                new_row = dict(record, Load_Status=status, Load_Hash=digest)
+                new_row, notes = make_unique(record, rows, datetime.now(LAOS_TIME))
+                if notes:
+                    if taken("Site_Name", record.get("Site_Name"), rows) and status != "invalid":
+                        status = "duplicate"
+                    note = "; ".join(filter(None, [note, *notes]))
+                new_row.update(Load_Status=status, Load_Hash=digest)
                 new_row["Record_No"] = insert(new_row)
                 rows.append(new_row)
                 counts[status] += 1
