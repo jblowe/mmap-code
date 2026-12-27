@@ -23,7 +23,7 @@ STORY_PARTS = [("Village_Name", "Village"), ("Title", "Title"),
                ("History_Settlement", "History of settlement"),
                ("History_Modifications", "Modifications over time"),
                ("Chance_Finds", "Chance finds"), ("Observations", "Observations"),
-               ("Archaeological_Sites", "Archaeological sites"),
+               ("Archaeological_Sites", "Archaeological sites reported"),
                ("Surveyed_Sites", "Sites surveyed"),
                ("Archaeological_Evidence", "Archaeological evidence")]
 PEOPLE = sql.Identifier("tblParticipants")
