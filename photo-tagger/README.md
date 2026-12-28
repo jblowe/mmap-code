@@ -6,26 +6,7 @@ Title (site), Subject and Date into photos.
 #### Using it
 
 Drop photos or folders on the window (or on the desktop shortcut). Check the
-table, press **Save to folder…**, and choose or create a destination folder.
-
-```
-destination/
-  2026_12_12 Tham Khong 2/
-    General view/
-  Unclassified/
-```
-
-A photo goes to `YYYY_MM_DD Site_Name/Subject` when it has an author, a date, a
-site listed for that date and a subject from the list; otherwise to
-`Unclassified`. The table shows where each will go. To finish later, drop the
-`Unclassified` folder (or the whole destination) on the app and save to the same
-destination: photos already filed there are moved, not duplicated. All others
-are copied, and the originals are never changed. A photo already inside a
-`date Site` folder of the destination is never moved to `Unclassified`: it moves
-only once it is fully classified. Nothing is overwritten; a
-different photo with the same name gets `_2`. Saving into a folder that already
-has photos merges with it, and warns first if any of them has the same name as
-one being saved, in whatever subfolder.
+table, then press **Save**.
 
 * **Author** shows the short name; the full name in Latin, Lao and Thai is
   written into the photo. A **red** outline means the photo already names
@@ -41,7 +22,8 @@ one being saved, in whatever subfolder.
 * **Set all rows** changes every row, or only the selected ones (click a
   filename; Shift or Ctrl for more).
 * An empty value never erases what is in a photo.
-* The picture itself is not re-compressed.
+* **Save** rewrites the photos where they are and keeps no copy (Box keeps
+  earlier versions). The picture itself is not re-compressed.
 
 #### Site list
 

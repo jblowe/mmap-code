@@ -14,10 +14,6 @@ from pathlib import Path
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic"}
 # made by earlier versions; never read back in
 BACKUP_FOLDER = "originals_backup"
-UNCLASSIFIED = "Unclassified"
-DATE_FOLDER = re.compile(r"\d{4}_\d\d_\d\d ")
-# also the older spelling with hyphens
-SITE_FOLDER = re.compile(r"\d{4}[-_]\d\d[-_]\d\d \S")
 GPS_WITHIN_METRES = 300
 
 # what photo-pipeline/process_photos.py uses, plus XMP Description, which Windows
@@ -275,134 +271,7 @@ def changes(photo, author, title, subject, day):
     return write
 
 
-# --- filing ------------------------------------------------------------------
-
-def safe_name(name):
-    return re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", name).strip(" .") or "Unnamed"
-
-
-def classify(author, title, subject, day, sites, subjects):
-    """(folder under the destination, what is missing or unknown)."""
-    problems = []
-    if not author:
-        problems.append("no author")
-    if not day:
-        problems.append("no date")
-    if not title:
-        problems.append("no site")
-    elif day and title not in [s["name"] for s in sites.get(day, [])]:
-        problems.append("site not listed for that date")
-    if not subject:
-        problems.append("no subject")
-    elif subject not in subjects:
-        problems.append("unknown subject")
-    if problems:
-        return Path(UNCLASSIFIED), problems
-    return Path(f"{day.replace('-', '_')} {safe_name(title)}", safe_name(subject)), []
-
-
-def filed_root(path):
-    """The destination folder that path was filed under, or None if it was not."""
-    path = Path(path)
-    for folder in path.parents:
-        if folder.name == UNCLASSIFIED:
-            return folder.parent
-    if len(path.parents) > 2 and DATE_FOLDER.match(path.parent.parent.name):
-        return path.parents[2]
-    return None
-
-
-def in_site_folder(path):
-    """Whether the photo sits somewhere inside a "date Site" folder."""
-    folders = Path(path).parts[:-1]
-    return UNCLASSIFIED not in folders and any(SITE_FOLDER.match(f) for f in folders)
-
-
-def stays_in(source, root):
-    """
-    The folder under root that an incompletely classified photo must stay in
-    because it is already filed there, or None.
-    """
-    try:
-        inside = Path(source).resolve().relative_to(Path(root).resolve())
-    except ValueError:
-        return None
-    return inside.parent if in_site_folder(inside) else None
-
-
-def output_root(folder):
-    """The destination meant when a folder inside one is chosen."""
-    folder = Path(folder).resolve()
-    while True:
-        if folder.name == UNCLASSIFIED or DATE_FOLDER.match(folder.name):
-            folder = folder.parent
-        elif DATE_FOLDER.match(folder.parent.name):
-            folder = folder.parent.parent
-        else:
-            return folder
-
-
-def already_there(paths, root):
-    """
-    {path: [folders]} for each photo in paths whose name another file under root
-    already has, whatever its folder. The photo's own file does not count.
-    """
-    root = Path(root).resolve()
-    by_name = {}
-    for found in find_images([root]):
-        by_name.setdefault(found.name.casefold(), []).append(found)
-    clashes = {}
-    for path in map(Path, paths):
-        others = [p for p in by_name.get(path.name.casefold(), []) if not os.path.samefile(p, path)]
-        if others:
-            clashes[path] = [p.parent.relative_to(root).as_posix() for p in others]
-    return clashes
-
-
-def place(source, root, folder, write):
-    """
-    Put the photo, with the tags in write, into root/folder. Returns (path, what
-    was done). A photo this app had filed under root is moved; any other is left
-    where it is and copied. Nothing already there is overwritten.
-    """
-    source, root = Path(source), Path(root).resolve()
-    target_folder = root / folder
-    target_folder.mkdir(parents=True, exist_ok=True)
-    in_place = os.path.samefile(source.parent, target_folder)
-    if in_place and not write:
-        return source, "unchanged"
-    partial = target_folder / f".partial-{source.name}"
-    try:
-        shutil.copy2(source, partial)
-        if write:
-            tag_file(partial, write)
-        if in_place:
-            os.replace(partial, source)
-            return source, "updated"
-        target, number = target_folder / source.name, 1
-        while target.exists() and target.read_bytes() != partial.read_bytes():
-            number += 1
-            target = target_folder / f"{source.stem}_{number}{source.suffix}"
-        if not target.exists():
-            os.rename(partial, target)
-    finally:
-        partial.unlink(missing_ok=True)
-    was_filed = filed_root(source)
-    if was_filed is None or not os.path.samefile(was_filed, root):
-        return target, "copied"
-    source.unlink()
-    for empty in (source.parent, source.parent.parent):
-        if empty != root:
-            try:
-                if [p.name for p in empty.iterdir()] == [".DS_Store"]:
-                    (empty / ".DS_Store").unlink()
-                empty.rmdir()           # only succeeds if nothing is left
-            except OSError:
-                break
-    return target, "moved"
-
-
-def tag_file(path, write):
+def save(path, write):
     args = ["-overwrite_original", "-P", "-m", "-n", "-charset", "filename=utf8"]
     for tag, value in write.items():
         # a list is written one item at a time, and replaces what was there

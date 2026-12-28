@@ -1,0 +1,7 @@
+build/
+dist/
+installer-output/
+.venv/
+__pycache__/
+# says where the sites are; this repository is public
+data/sites_gps.csv
