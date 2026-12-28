@@ -175,10 +175,15 @@ class Row:
         if not self.name_item:
             return
         folder, problems = self.destination()
-        where = f"{folder.as_posix()}: {', '.join(problems)}" if problems else folder.as_posix()
         path = self.photo["path"]
+        where = f"{folder.as_posix()}: {', '.join(problems)}" if problems else folder.as_posix()
+        tip = f"Save puts it in: {where}"
+        if problems and core.in_site_folder(path):
+            where = f"stays in its folder: {', '.join(problems)}"
+            tip = (f"Already filed, so it is not moved: {', '.join(problems)}.\n"
+                   f"Saved to a different folder, it would go to {core.UNCLASSIFIED}.")
         self.name_item.setText(f"{path.name}\n→ {where}")
-        self.name_item.setToolTip(f"{path}\nSave puts it in: {where}")
+        self.name_item.setToolTip(f"{path}\n{tip}")
 
     def refresh(self, *_):
         author, title, subject, date = self.cells
@@ -441,7 +446,8 @@ class Window(QMainWindow):
         differ = sum(row.author_disagrees() for row in self.rows)
         if differ:
             parts.append(f"{differ} with a different author")
-        unclassified = sum(bool(row.destination()[1]) for row in self.rows)
+        unclassified = sum(bool(row.destination()[1]) and not core.in_site_folder(row.photo["path"])
+                           for row in self.rows)
         if unclassified:
             parts.append(f"{unclassified} will be Unclassified")
         parts.append(f"lists built {self.data['built']}")
@@ -479,20 +485,31 @@ class Window(QMainWindow):
         root = self.choose_folder()
         if not root:
             return
-        plans = [(row, *row.destination()) for row in self.rows]
-        unclassified = sum(bool(problems) for _, _, problems in plans)
-        moved = sum(core.filed_root(row.photo["path"]) == root for row, _, _ in plans)
+        plans, kept, unclassified = [], 0, 0
+        for row in self.rows:
+            folder, problems = row.destination()
+            if problems:
+                current = core.stays_in(row.photo["path"], root)
+                if current is None:
+                    unclassified += 1
+                else:
+                    folder, kept = current, kept + 1
+            plans.append((row, folder))
+        moved = sum(core.filed_root(row.photo["path"]) == root
+                    or core.stays_in(row.photo["path"], root) is not None for row, _ in plans)
         replaced = sum(row.author_disagrees() and bool(row.author.currentText()) for row in self.rows)
         question = (f"File {len(plans)} photo{'' if len(plans) == 1 else 's'} in\n{root}\n\n"
-                    f"{len(plans) - unclassified} by site and subject, "
+                    f"{len(plans) - unclassified - kept} by site and subject, "
                     f"{unclassified} in {core.UNCLASSIFIED}.")
+        if kept:
+            question += f"\n{kept} incomplete but already filed: they stay where they are."
         if moved < len(plans):
             question += f"\n{len(plans) - moved} will be copied; the originals are not changed."
         if moved:
-            question += f"\n{moved} already in this folder will be updated or moved."
+            question += f"\n{moved} are already in this folder; any you changed will be updated or moved."
         if replaced:
             question += f"\nThe author in {replaced} of them will be replaced."
-        clashes = core.already_there([row.photo["path"] for row, _, _ in plans], root)
+        clashes = core.already_there([row.photo["path"] for row, _ in plans], root)
         if clashes:
             listed = [f"{path.name} is in {', '.join(folders)}" for path, folders in clashes.items()]
             if len(listed) > 8:
@@ -511,7 +528,7 @@ class Window(QMainWindow):
         progress.setWindowModality(Qt.WindowModal)
         progress.setMinimumDuration(0)
         saved, failed = {}, []
-        for i, (row, folder, _) in enumerate(plans):
+        for i, (row, folder) in enumerate(plans):
             path = row.photo["path"]
             progress.setLabelText(f"Saving {path.name}")
             progress.setValue(i)

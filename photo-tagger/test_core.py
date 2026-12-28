@@ -133,6 +133,15 @@ class Filing(unittest.TestCase):
                              {new: ["2020_01_01 X/People"]})
             self.assertEqual(core.already_there([old], top / "out"), {})
 
+    def test_incomplete_photo_stays_in_its_site_folder(self):
+        root = Path("/x/out").resolve()
+        for folder in ("2017_01_04 Ban Sop Van/Artifacts", "2026-01-02 Suan/1. General view",
+                       "2005_03_18 X/Old-Artifacts/In situ"):
+            self.assertEqual(core.stays_in(root / folder / "a.jpg", root), Path(folder), folder)
+        for elsewhere in (root / "a.jpg", root / "Sengphone/2026-02-06/a.jpg",
+                          root / "Unclassified/a.jpg", Path("/x/card/2017_01_04 Y/a.jpg").resolve()):
+            self.assertIsNone(core.stays_in(elsewhere, root), elsewhere)
+
     def test_choosing_a_folder_inside_the_destination(self):
         root = Path("/x/out").resolve()
         for inside in ("", "Unclassified", "2026_12_03 Tham Din", "2026_12_03 Tham Din/People"):

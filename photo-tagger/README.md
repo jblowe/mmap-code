@@ -20,7 +20,9 @@ site listed for that date and a subject from the list; otherwise to
 `Unclassified`. The table shows where each will go. To finish later, drop the
 `Unclassified` folder (or the whole destination) on the app and save to the same
 destination: photos already filed there are moved, not duplicated. All others
-are copied, and the originals are never changed. Nothing is overwritten; a
+are copied, and the originals are never changed. A photo already inside a
+`date Site` folder of the destination is never moved to `Unclassified`: it moves
+only once it is fully classified. Nothing is overwritten; a
 different photo with the same name gets `_2`. Saving into a folder that already
 has photos merges with it, and warns first if any of them has the same name as
 one being saved, in whatever subfolder.

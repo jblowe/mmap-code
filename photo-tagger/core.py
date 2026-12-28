@@ -16,6 +16,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic"}
 BACKUP_FOLDER = "originals_backup"
 UNCLASSIFIED = "Unclassified"
 DATE_FOLDER = re.compile(r"\d{4}_\d\d_\d\d ")
+# also the older spelling with hyphens
+SITE_FOLDER = re.compile(r"\d{4}[-_]\d\d[-_]\d\d \S")
 GPS_WITHIN_METRES = 300
 
 # what photo-pipeline/process_photos.py uses, plus XMP Description, which Windows
@@ -308,6 +310,24 @@ def filed_root(path):
     if len(path.parents) > 2 and DATE_FOLDER.match(path.parent.parent.name):
         return path.parents[2]
     return None
+
+
+def in_site_folder(path):
+    """Whether the photo sits somewhere inside a "date Site" folder."""
+    folders = Path(path).parts[:-1]
+    return UNCLASSIFIED not in folders and any(SITE_FOLDER.match(f) for f in folders)
+
+
+def stays_in(source, root):
+    """
+    The folder under root that an incompletely classified photo must stay in
+    because it is already filed there, or None.
+    """
+    try:
+        inside = Path(source).resolve().relative_to(Path(root).resolve())
+    except ValueError:
+        return None
+    return inside.parent if in_site_folder(inside) else None
 
 
 def output_root(folder):
