@@ -117,6 +117,10 @@ catalog() { # left in the runtime directory
   python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json > site_report.html
 }
 
+catalog_pdf() {
+  python3 pipeline/make_catalog_pdf.py site_report.html "${PHOTO_DIR}/derivatives" site_report.pdf
+}
+
 log "update_mmap starting (catalog target: $CATALOG_TARGET)"
 
 step "Building photo derivatives (mmap-derivatives.txt)" derivatives
@@ -126,6 +130,7 @@ step "Reloading the artifacts search index (mmap-reload-artifacts.txt)" artifact
 step "Reloading the sites search index (mmap-reload-sites.txt)" sites_core
 step "Exporting village stories (mmap-stories.json)" stories
 step "Generating the Site Catalog (site_report.html)" catalog
+step "Printing the Site Catalog (site_report.pdf)" catalog_pdf
 # report inconsistencies in the data
 step "Validating the data (reports/validation.md and .txt)" validate
 status=$?

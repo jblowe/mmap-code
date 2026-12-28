@@ -8,6 +8,9 @@ Nightly job (run from EC2, orchestrated by `../update_mmap.sh`) that:
 3. Reloads the `mmap-artifacts` Solr core from Postgres.
 4. Reloads the `mmap-sites` Solr core from Postgres + the derivative photos.
 5. Regenerates the Site Catalog (`site_report.html`) from the `mmap-sites` data.
+6. Prints the catalog to `site_report.pdf` (`make_catalog_pdf.py`). This needs
+   Google Chrome or Chromium (set `CHROME` if it is somewhere unusual); without
+   one, the step is skipped. On EC2 also install `fonts-noto-core`, for Lao and Thai.
 
 All scripts here assume they're invoked with the working directory set to
 `mmap-solr/` (the parent of this directory) — that's what `update_mmap.sh`
@@ -39,6 +42,7 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | 4 | `reload_sites_core.sh` | `./pipeline/reload_sites_core.sh DERIVATIVES_DIR`. Queries `sites_for_report`, walks the derivatives tree, merges with `merge_sites_and_photos.py`, loads via `load_sites_into_solr.sh`. |
 | 4a | `export_stories.py` | `python3 pipeline/export_stories.py "$CONNECT_STRING" > mmap-stories.json`. The village interviews loaded by [`site-stories`](../../site-stories/); empty if the database has no story tables. |
 | 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws> [mmap-stories.json]`. Sites with a story get an "open story" link and a "story" link in the alphabetical table of contents. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |
+| 6 | `make_catalog_pdf.py` | `python3 pipeline/make_catalog_pdf.py site_report.html <derivatives> site_report.pdf`. Prints with headless Chrome, using the page's print styles: two photo types per site, no stories. Photos are read from the derivatives folder, not the password-protected image server. |
 
 ## Validation report
 

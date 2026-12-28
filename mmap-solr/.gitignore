@@ -35,6 +35,7 @@ mmap-stories.json
 
 # generate_site_catalog.py (make_report.py) deliverable
 site_report.html
+site_report.pdf
 
 # update_mmap.sh per-step logs
 mmap-derivatives.txt

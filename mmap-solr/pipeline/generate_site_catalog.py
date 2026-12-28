@@ -61,6 +61,32 @@ def render_front_matter() -> str:
     ])
 
 
+def render_index_by_year(rows: List[dict]) -> str:
+    """
+    Sites listed under the year they were recorded, in date order. Those whose
+    date cannot be read come last.
+    """
+    years = {}
+    for row in rows:
+        site = (row.get("site_name_s") or "").strip() or "(Unnamed site)"
+        day = day_of((row.get("site_date_s") or "").strip())
+        key = (str(day.year), day.isoformat()) if day else ("Date unknown", "")
+        years.setdefault(key[0], []).append((key[1], site.lower(), site, make_site_anchor(row), day))
+
+    parts = ['<div class="index-section">',
+             '<h1 class="sec-heading">Sites Surveyed by Year, in chronological order</h1>',
+             '<dl class="index-dl">']
+    for year in sorted(years):
+        links = []
+        for _, _, site, anchor, day in sorted(years[year], key=lambda x: x[:2]):
+            when = f' <span class="alpha-date">({day.day} {day:%b})</span>' if day else ""
+            links.append(f'<span class="year-entry"><a href="#{escape(anchor)}">{escape(site)}</a>{when}</span>')
+        parts.append(f'<dt>{year} <span class="year-count">({len(links)} site{"s" if len(links) != 1 else ""})</span></dt>')
+        parts.append(f'<dd>{" • ".join(links)}</dd>')
+    parts += ['</dl>', '</div>']
+    return "\n".join(parts)
+
+
 def render_index(rows: List[dict]) -> str:
     """
     Index keyed by Closest River (nrprimrv_s), placed after the introduction.
@@ -156,6 +182,11 @@ document.getElementById("imgPopup").addEventListener("click", function(e){
 });
 </script>
 """
+
+LEAFLET = """<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+ integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+ integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>"""
 
 # === LABEL → FIELD MAPPING
 label_to_field: Dict[str, str] = {
@@ -274,7 +305,10 @@ def field_value(row: dict, field: str) -> str:
     v = (row.get(field) or "").strip()
     if field.endswith("_ss"):
         return ", ".join(part for part in v.split("|") if part)
-    if field in BLANK_IF_ZERO:
+    blank_zero = field in BLANK_IF_ZERO
+    if field == "cvmthdir_s":   # 0 can mean north, if the mouth was measured at all
+        blank_zero = not (field_value(row, "cvmthht_s") or field_value(row, "cvmthwd_s"))
+    if blank_zero:
         try:
             return v if float(v) else ""
         except ValueError:
@@ -651,6 +685,7 @@ def main():
 
     print("<!DOCTYPE html><html><head><meta charset='utf-8'>")
     print("<title>Site Report</title>")
+    print(LEAFLET)
     print(r'''
 <style>
 body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9fa; padding: 16px; font-size: 14px; }
@@ -686,6 +721,9 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
 .img-small { width: 100%; max-width: 100%; border: 1px solid #ccc; border-radius: 2px; height: auto; padding: 2px; }
 .img-all-wrap { text-align: right; margin-bottom: 4px; }
 .story-link, .alpha-tail { white-space: nowrap; }
+.year-entry { white-space: nowrap; }
+.year-count { font-weight: 400; font-size: 0.85em; }
+.all-sites-map { width: 100%; height: 75vh; min-height: 500px; border: 1px solid #ccc; }
 .meta-value .story-link { margin-left: 2em; }
 /* ----- Print / PDF optimization ----- */
 @media print {
@@ -722,6 +760,7 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
     print("</head><body>")
     print("<div style='max-width:1200px; margin:0 auto;'>")
     print(render_front_matter())
+    print(render_index_by_year(rows))
     print(render_index(rows))
     print('<div class="page-break"></div>')
     print(render_all_sites_map(rows))
