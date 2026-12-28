@@ -53,6 +53,48 @@ on a workaround in `reload_sites_core.sh`. A derivative with no original at the
 same path is matched by content, not file name, since cameras reuse names. What happens to each image is
 read from `mmap-site-photos.csv`, so it is as fresh as the last sites reload.
 
+## Nightly photo run
+
+`../nightly_photos.sh` (EC2; run it before `update_mmap.sh`) manages the photos
+kept in Box under `MMAP-Laos/SitePhotos/`:
+
+| Folder | What it is |
+|---|---|
+| `users/<year>/<name>/<any folder>/` | Each person's own uploads, classified where they are. The first level (such as `2025-2026 photos downloads`) can be named anything and is ignored; a name under several of them is one person. Copied to `PHOTO_DIR/user_photos/`. |
+| `sites/<date site>/<type>/` | The master. `PHOTO_DIR/originals/` is a copy of it. |
+| `Old/` | The former `Old-*` folders. Not used. |
+
+A photo is copied into `sites/` when it has all of:
+
+| Field | Tag | Must be |
+|---|---|---|
+| Author | Authors / Artist | filled in; a name not in `photo-pipeline/mmap-names.toml` is reported |
+| Title | Title | a `Site_Name` in `tblSite` |
+| Subject | Subject | one of `IMAGE_TYPES`, except `Misc` and `Artifacts` |
+| Date | Date taken | the `Site_Date` of that site; not checked for `Studio bag shot` and `Studio artifact shot` |
+
+Names must match exactly, including case. The folder date comes from `Site_Date`.
+The first run leaves every picture already in `sites/` where it is; only a later
+change to its metadata in `users/` moves it.
+
+Other copies of the same picture in `sites/` (compared by image data, so tags and
+file names do not matter) are moved to `MMAP-Laos/SitePhotos-replaced/<run>/`.
+A different picture with the same name gets `_2`. Nothing is copied when two
+people give one picture different metadata. Once copied, a photo is left alone
+until its metadata in `users/` changes, so a correction made in `sites/` stays;
+what has been copied is recorded in `PHOTO_DIR/nightly-photos-state.json`.
+
+```
+./nightly_photos.sh --dry-run   # report only; Box and originals/ are not changed
+./nightly_photos.sh             # do it
+```
+
+The report is `reports/photos.md` and `reports/photos.txt`. A run stops rather
+than remove or set aside more than 200 files; `--max-changes` raises that.
+It needs ExifTool (`apt install libimage-exiftool-perl`) and `rclone` with a
+remote called `box`. Tests: `python3 -m unittest test_nightly_photos`, in
+this folder.
+
 ## Running components locally (surrogates)
 
 `../update_mmap.sh` runs on a laptop too, and updates the same **live** database
