@@ -6,6 +6,7 @@ import sys
 import html
 import json
 import base64
+import subprocess
 from datetime import datetime
 from pathlib import Path
 import re
@@ -153,14 +154,23 @@ function showImgPopupB64(title, itemsB64){
   h += ".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}";
   h += "a{display:block;text-decoration:none;color:inherit;}";
   h += "img{width:100%;height:auto;border:1px solid #ccc;border-radius:2px;padding:2px;}";
-    h += "</style></head><body>";
-  h += "<h1>"+esc(title)+"</h1>";
+  h += ".bar{display:flex;gap:16px;align-items:baseline;} button{font:inherit;cursor:pointer;}";
+  h += "table{display:none;width:100%;border-collapse:collapse;font-size:11px;margin-top:4px;table-layout:fixed;}";
+  h += "th,td{border:1px solid #ddd;padding:1px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere;}";
+  h += "th{width:6.5em;background:#f4f4f4;} body.show-meta table{display:table;}";
+  h += "</style></head><body>";
+  h += "<div class='bar'><h1>"+esc(title)+"</h1>";
+  h += "<button onclick='this.textContent=document.body.classList.toggle(`show-meta`)?`Hide metadata`:`Show metadata`'>Show metadata</button></div>";
   h += "<div class='grid'>";
   for(const it of items){
     const full = esc(it.full);
     const thumb = esc(it.thumb);
     const t = esc(it.title||"");
-    h += "<a href='"+full+"' target='_blank'><img src='"+thumb+"' title='"+t+"'></a>";
+    const rows = [["File", it.title]].concat(it.meta||[]);
+    const hover = rows.map((r,i)=> i ? esc(r[0]+": "+r[1]) : t).join("&#10;").replace(/'/g,"&#39;");
+    h += "<div><a href='"+full+"' target='_blank'><img src='"+thumb+"' title='"+hover+"'></a><table>";
+    for(const r of rows){ h += "<tr><th>"+esc(r[0])+"</th><td>"+esc(r[1])+"</td></tr>"; }
+    h += "</table></div>";
   }
   h += "</div></body></html>";
 
@@ -281,6 +291,62 @@ def escape(s: str) -> str:
 def meta_value(value: str) -> str:
     """Escape a metadata value, showing the "dubious site" flag in red."""
     return escape(value).replace("dubious site", '<span class="dubious">dubious site</span>')
+
+
+PHOTO_METADATA: Dict[str, list] = {}   # {image path: [[label, value], ...]}
+# what photo-tagger and the cameras write; the first tag with a value wins
+PHOTO_TAGS = (
+    ("Title", ("IFD0:XPTitle", "XMP-dc:Title")),
+    ("Subject", ("IFD0:XPSubject",)),
+    ("Author", ("IFD0:XPAuthor", "IFD0:Artist", "XMP-dc:Creator")),
+    ("Date taken", ("ExifIFD:DateTimeOriginal", "XMP-exif:DateTimeOriginal")),
+    ("Comment", ("IFD0:XPComment", "ExifIFD:UserComment", "XMP-dc:Description")),
+)
+
+
+def photo_fields(tags: dict) -> list:
+    """[[label, value]] to show for one photo, from ExifTool's tags."""
+    def text(tag):
+        v = tags.get(tag, "")
+        if isinstance(v, list):
+            v = ", ".join(str(x) for x in v)
+        return " ".join(str(v).split())
+
+    fields = [[label, value] for label, names in PHOTO_TAGS
+              if (value := next((text(t) for t in names if text(t)), ""))]
+    for pair in fields:
+        if pair[0] == "Date taken":     # 2026:12:03 09:16:17 -> 2026-12-03 09:16
+            pair[1] = re.sub(r"^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d).*", r"\1-\2-\3 \4", pair[1])
+    make, model = text("IFD0:Make"), text("IFD0:Model")
+    if make or model:
+        fields.append(["Camera", model if model.lower().startswith(make.lower()) else f"{make} {model}".strip()])
+    try:
+        lat, lon = float(tags["Composite:GPSLatitude"]), float(tags["Composite:GPSLongitude"])
+        if lat or lon:
+            fields.append(["GPS", f"{lat:.5f}, {lon:.5f}"])
+    except (KeyError, TypeError, ValueError):
+        pass
+    return fields
+
+
+def read_photo_metadata(folder: str) -> dict:
+    """{path below folder: fields}. Without ExifTool the catalog shows file names only."""
+    wanted = [t for _, names in PHOTO_TAGS for t in names]
+    wanted += ["IFD0:Make", "IFD0:Model", "Composite:GPSLatitude", "Composite:GPSLongitude"]
+    try:
+        run = subprocess.run(["exiftool", "-q", "-r", "-j", "-G1", "-n", *[f"-{t}" for t in wanted], "."],
+                             cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        found = json.loads(run.stdout or "[]")
+    except (OSError, ValueError) as e:
+        print(f"no photo metadata: {e}", file=sys.stderr)
+        return {}
+    return {tags["SourceFile"].removeprefix("./"): photo_fields(tags) for tags in found}
+
+
+def hover_text(path: str) -> str:
+    """The tooltip for a thumbnail: its name, then what is known about it."""
+    lines = [get_filename(path)] + [f"{label}: {value}" for label, value in PHOTO_METADATA.get(path, [])]
+    return "&#10;".join(escape(line) for line in lines)
 
 
 def build_image_url(path: str) -> str:
@@ -467,7 +533,8 @@ def render_images_column(row: dict) -> str:
             items.append({
                 "thumb": build_image_url(t),
                 "full": build_image_url(t),
-                "title": get_filename(t)
+                "title": get_filename(t),
+                "meta": PHOTO_METADATA.get(t, [])
             })
         items_b64 = base64.b64encode(json.dumps(items).encode("utf-8")).decode("ascii")
         n_images = len(items)
@@ -475,7 +542,7 @@ def render_images_column(row: dict) -> str:
         main = thumbs[0]
         extras = thumbs[1:4]  # up to 3 more
         main_url = build_image_url(main)
-        main_title = get_filename(main)
+        main_title = hover_text(main)
         main_full = main_url
 
         parts.append('<div class="img-type-block">')
@@ -493,7 +560,7 @@ def render_images_column(row: dict) -> str:
         # Main image (wrapped in a link to the full image)
         parts.append(
             f'<a href="{escape(main_full)}" target="_blank">'
-            f'<img src="{escape(main_url)}" title="{escape(main_title)}" class="img-main" />'
+            f'<img src="{escape(main_url)}" title="{main_title}" class="img-main" />'
             f'</a></div>'
         )
 
@@ -502,11 +569,11 @@ def render_images_column(row: dict) -> str:
             parts.append('<div class="img-small-row">')
             for i, t in enumerate(extras, start=1):
                 url = build_image_url(t)
-                title = get_filename(t)
+                title = hover_text(t)
                 full_u = url
                 parts.append(
                     f'<a href="{escape(full_u)}" target="_blank">'
-                    f'<img src="{escape(url)}" title="{escape(title)}" class="img-small" />'
+                    f'<img src="{escape(url)}" title="{title}" class="img-small" />'
                     f'</a>'
                 )
             parts.append("</div>")
@@ -657,8 +724,8 @@ def render_all_sites_map(rows: List[dict]) -> str:
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
-        print("Usage: python generate_site_catalog.py merged_sites.tsv <local|aws> [stories.json] > report.html",
+    if len(sys.argv) not in (3, 4, 5):
+        print("Usage: python generate_site_catalog.py merged_sites.tsv <local|aws> [stories.json [derivatives]] > report.html",
               file=sys.stderr)
         sys.exit(1)
 
@@ -676,12 +743,15 @@ def main():
         reader = csv.DictReader(f, delimiter="\t")
         rows = list(reader)
 
-    if len(sys.argv) == 4:
+    if len(sys.argv) >= 4:
         try:
             with open(sys.argv[3], encoding="utf-8") as f:
                 STORIES.update(json.load(f))
         except (OSError, ValueError) as e:
             print(f"no story links: cannot read {sys.argv[3]}: {e}", file=sys.stderr)
+
+    if len(sys.argv) == 5:
+        PHOTO_METADATA.update(read_photo_metadata(sys.argv[4]))
 
     print("<!DOCTYPE html><html><head><meta charset='utf-8'>")
     print("<title>Site Report</title>")

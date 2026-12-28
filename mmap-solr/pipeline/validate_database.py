@@ -470,22 +470,35 @@ def check_types(derivatives, photo_list, list_problem):
     return s
 
 
+def picture_data(data):
+    """A JPEG without its metadata segments; anything else as it is."""
+    if data[:2] != b"\xff\xd8":
+        return data
+    kept, i = [data[:2]], 2
+    while i + 4 <= len(data) and data[i] == 0xFF and data[i + 1] != 0xDA:
+        end = i + 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        if not (0xE0 <= data[i + 1] <= 0xEF or data[i + 1] == 0xFE):      # APPn, comment
+            kept.append(data[i:end])
+        i = end
+    return b"".join(kept) + data[i:]
+
+
 def identical_files(wanted, others, root, on_disk):
     """
-    {path in wanted: [paths in others with the same contents]}. Both are
-    {path: size}; only files whose size could match are read.
+    {path in wanted: [paths in others with the same picture]}. Both are
+    {path: size}. Metadata is not compared: a photo that was moved because it
+    was re-tagged is still the same picture.
     """
     def digest(path):
         try:
             with open(os.path.join(root, on_disk.get(path, path)), "rb") as f:
-                return hashlib.md5(f.read()).hexdigest()
+                return hashlib.md5(picture_data(f.read())).hexdigest()
         except OSError:
             return None
 
-    sizes = {size for size in wanted.values() if size}
     found = defaultdict(list)
-    for path, size in others.items():
-        if size in sizes:
+    for path, size in others.items() if any(wanted.values()) else ():
+        if size:
             found[digest(path)].append(path)
     found.pop(None, None)
     return {path: sorted(found.get(digest(path), ())) if size else [] for path, size in wanted.items()}

@@ -4,8 +4,8 @@ Moves leftover copies out of derivatives/.
 
 When a photo is moved or its folder renamed in originals/, building derivatives
 makes it at the new path and leaves the old one, so the catalog shows both. A
-derivative with no original at its path that is byte for byte identical to one
-that has an original is such a leftover. It is moved to derivatives-removed/,
+derivative with no original at its path that shows the same picture as one that
+has an original is such a leftover (metadata is not compared). It is moved to derivatives-removed/,
 under the same path, not deleted. Everything else stays, including anything
 whose only original is under Old- or is gone.
 

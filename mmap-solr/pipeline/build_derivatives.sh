@@ -16,6 +16,7 @@ set -x
 # Notes:
 # - Keeps the same relative directory hierarchy under DERIVATIVES_DIR.
 # - Image files keep their original extension.
+# - Photos are turned upright, and carry the original's metadata (needs exiftool).
 # - PDF files: first page only, written as JPEG (.pdf -> .jpg)
 # - A derivative is made again only when its original was written after it.
 # - Folders named Old-* (any case) are skipped; existing derivatives are left alone.
@@ -130,6 +131,7 @@ while IFS= read -r rel; do
   fi
 
   CMD+=(
+    -auto-orient                  # before the metadata that said how is dropped
     -background white -alpha remove
     -resize "${SIZE}x${SIZE}>"
     -strip
@@ -141,8 +143,11 @@ while IFS= read -r rel; do
 
   if [[ "${DRYRUN}" -eq 1 ]]; then
     echo "[dry-run] ${CMD[*]}"
-  else
-    "${CMD[@]}"
+  elif "${CMD[@]}"; then
+    # the original's metadata, less what no longer fits the smaller, upright copy
+    exiftool -q -m -overwrite_original -TagsFromFile "${src}" -all:all --MakerNotes \
+      -ThumbnailImage= -PreviewImage= -ExifImageWidth= -ExifImageHeight= \
+      -IFD0:Orientation= -XMP-tiff:Orientation= "${dest}"
   fi
 
   printf '%s\n' "${dest}" >> "${RESULT_FILE}"

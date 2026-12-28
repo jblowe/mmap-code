@@ -114,7 +114,7 @@ stories() {
 }
 
 catalog() { # left in the runtime directory
-  python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json > site_report.html
+  python pipeline/generate_site_catalog.py mmap-sites.csv "$CATALOG_TARGET" mmap-stories.json "${PHOTO_DIR}/derivatives" > site_report.html
 }
 
 catalog_pdf() {
