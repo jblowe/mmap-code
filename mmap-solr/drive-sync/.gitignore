@@ -1,0 +1,8 @@
+# added on the drive, never committed: the last three give access to the server
+rclone.exe
+rclone.conf
+*.pem
+*.ppk
+*.log
+known_hosts
+old/
