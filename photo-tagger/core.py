@@ -1,6 +1,7 @@
 """Reading, matching and writing photo metadata. No user interface here."""
 import csv
 import difflib
+import html
 import json
 import math
 import os
@@ -16,14 +17,18 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic"}
 BACKUP_FOLDER = "originals_backup"
 GPS_WITHIN_METRES = 300
 
-# what photo-pipeline/process_photos.py uses, plus XMP Description, which Windows
-# also sets from the title
+# what photo-pipeline/process_photos.py uses, less the descriptions: they may hold
+# text someone typed, so they are never written
 TAGS = {
     "author": ("IFD0:Artist", "IFD0:XPAuthor", "XMP-dc:Creator"),
-    "title": ("IFD0:XPTitle", "XMP-dc:Title", "IFD0:ImageDescription", "XMP-dc:Description"),
+    "title": ("IFD0:XPTitle", "XMP-dc:Title"),
     "subject": ("IFD0:XPSubject",),
     "date": ("ExifIFD:DateTimeOriginal",),
+    # what Windows shows as "Comments"
+    "comment": ("IFD0:XPComment", "ExifIFD:UserComment"),
 }
+# read only: some photos have the site here and in no title
+DESCRIPTIONS = ("IFD0:ImageDescription", "XMP-dc:Description")
 # keywords ("Tags" in Windows): Macs show these, but not XPSubject
 KEYWORDS = "XMP-dc:Subject"
 SUBJECT_ALIASES = {"artifact": "artifactsonsite", "artifactonsite": "artifactsonsite",
@@ -217,7 +222,8 @@ def read_photos(paths):
         return []
     args = ["-j", "-n", "-G1", "-m", "-charset", "filename=utf8",
             "-Composite:GPSLatitude", "-Composite:GPSLongitude", "-File:FileType"]
-    args += [f"-{t}" for tags in TAGS.values() for t in tags] + [f"-{KEYWORDS}"]
+    args += [f"-{t}" for tags in TAGS.values() for t in tags]
+    args += [f"-{t}" for t in (*DESCRIPTIONS, KEYWORDS)]
     run = run_exiftool(args + [str(p) for p in paths])
     if not run.stdout:
         raise RuntimeError(run.stderr.strip() or "ExifTool returned nothing")
@@ -231,6 +237,8 @@ def read_photos(paths):
         photo = {"path": Path(path), "meta": meta}
         for field, tags in TAGS.items():
             photo[field] = next((text_of(meta[t]) for t in tags if text_of(meta.get(t))), "")
+        photo["description"] = next(
+            (text_of(meta[t]) for t in DESCRIPTIONS if text_of(meta.get(t))), "")
         photo["date"] = parse_date(photo["date"]) or date_from_name(Path(path).name) or ""
         lat, lon = meta.get("Composite:GPSLatitude"), meta.get("Composite:GPSLongitude")
         photo["here"] = (lat, lon) if lat and lon else None
@@ -250,7 +258,12 @@ def new_keywords(meta, subject):
     return kept + [subject]
 
 
-def changes(photo, author, title, subject, day):
+def lines_of(text):
+    """A comment as it is compared and written: line breaks kept, ends trimmed."""
+    return "\n".join((text or "").splitlines()).strip()
+
+
+def changes(photo, author, title, subject, day, comment=""):
     """The tags to write. An empty value never erases anything."""
     meta, write = photo["meta"], {}
     for field, value in (("author", author), ("title", title), ("subject", subject)):
@@ -262,6 +275,11 @@ def changes(photo, author, title, subject, day):
         wanted = new_keywords(meta, subject)
         if sorted(wanted) != sorted(keywords(meta)):
             write[KEYWORDS] = wanted
+    # only an edited comment is written, so that Save never copies one between tags
+    comment = lines_of(comment)
+    now = next((text_of(meta[t]) for t in TAGS["comment"] if text_of(meta.get(t))), "")
+    if comment and comment != lines_of(now):
+        write.update({t: comment for t in TAGS["comment"]})
     if day:
         tag = TAGS["date"][0]
         old = text_of(meta.get(tag))
@@ -271,11 +289,25 @@ def changes(photo, author, title, subject, day):
     return write
 
 
+def changed_fields(write):
+    """Which of the fields the tags from changes() belong to."""
+    fields = {field for field, tags in TAGS.items() if any(t in write for t in tags)}
+    return fields | ({"subject"} if KEYWORDS in write else set())
+
+
+def argument(tag, value):
+    """
+    One line of ExifTool's argument file, for use with -E: the value is HTML-escaped
+    so that a line break does not end the argument.
+    """
+    return f"-{tag}={html.escape(value, quote=False)}".replace("\n", "&#xa;")
+
+
 def save(path, write):
-    args = ["-overwrite_original", "-P", "-m", "-n", "-charset", "filename=utf8"]
+    args = ["-overwrite_original", "-P", "-m", "-n", "-E", "-charset", "filename=utf8"]
     for tag, value in write.items():
         # a list is written one item at a time, and replaces what was there
-        args += [f"-{tag}={v}" for v in (value if isinstance(value, list) else [value])]
+        args += [argument(tag, v) for v in (value if isinstance(value, list) else [value])]
     run = run_exiftool(args + [str(path)])
     if run.returncode:
         raise RuntimeError(run.stderr.strip() or "ExifTool failed")

@@ -9,7 +9,7 @@ from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QImage, QImageIOHandler, QImageReader, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QProgressDialog, QPushButton, QTableWidget,
+                               QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 import core
@@ -17,10 +17,13 @@ import core
 APP_NAME = "MMAP Photo Tagger"
 VISIBLE_ROWS = 10
 ROW_HEIGHT = 64
+# photos read at a time, so that the progress bar can move
+BATCH = 100
 THUMB = QSize(76, 56)
-THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL = range(6)
-WIDTHS = (86, 210, 190, 240, 190, 120)
-OUTLINES = {"red": "#d32f2f", "amber": "#e69500"}
+THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL = range(7)
+# the last column, Comments, takes whatever width is left
+WIDTHS = (86, 147, 170, 220, 170, 110, 210)
+OUTLINES = {"red": "#d32f2f", "amber": "#e69500", "green": "#2e7d32"}
 
 
 class Combo(QComboBox):
@@ -44,6 +47,7 @@ class Cell(QFrame):
         super().__init__()
         self.setObjectName("cell")
         self.widget = widget
+        self.colour = ""
         self.note = QLabel()
         self.note.setStyleSheet("font-size: 11px; color: #777;")
         layout = QVBoxLayout(self)
@@ -54,11 +58,21 @@ class Cell(QFrame):
         self.mark(None)
 
     def mark(self, colour, note="", tip=""):
-        border = OUTLINES.get(colour, "transparent")
-        self.setStyleSheet(f"#cell {{ border: 2px solid {border}; border-radius: 4px; }}")
-        self.colour = colour
+        if colour != self.colour:    # restyling is slow, with hundreds of photos
+            border = OUTLINES.get(colour, "transparent")
+            self.setStyleSheet(f"#cell {{ border: 2px solid {border}; border-radius: 4px; }}")
+            self.colour = colour
         self.note.setText(self.note.fontMetrics().elidedText(note, Qt.ElideRight, 220))
         self.setToolTip(tip)
+
+
+class Comment(QPlainTextEdit):
+    """Two lines of free text; Tab moves on to the next field."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(2 * self.fontMetrics().lineSpacing() + 10)
 
 
 class Viewer(QDialog):
@@ -99,6 +113,7 @@ class Row:
         data = window.data
         self.auto_title = False
         self.why = ""
+        self.chosen = set()         # fields the user has set
 
         self.author = Combo()
         self.author.addItems(["", *data["authors"]])
@@ -118,7 +133,18 @@ class Row:
         self.subject.addItems(["", *data["subjects"], *extra])
         self.subject.setCurrentText(subject)
 
-        self.cells = [Cell(w) for w in (self.author, self.title, self.subject, self.date)]
+        self.comment = Comment(photo["comment"])
+
+        self.cells = [Cell(w) for w in (self.author, self.title, self.subject, self.date,
+                                        self.comment)]
+        # these signals come only from the user; the ones below also from the app
+        for field, combo in (("author", self.author), ("title", self.title),
+                             ("subject", self.subject)):
+            combo.activated.connect(lambda _, field=field: self.choose(field))
+        self.title.lineEdit().textEdited.connect(lambda _: self.choose("title"))
+        self.date.textEdited.connect(lambda _: self.chosen.add("date"))
+        self.comment.textChanged.connect(lambda: self.choose("comment"))
+
         self.author.currentTextChanged.connect(self.refresh)
         self.subject.currentTextChanged.connect(self.refresh)
         self.title.currentTextChanged.connect(self.title_edited)
@@ -133,7 +159,13 @@ class Row:
         typed = "" if self.auto_title else self.title.currentText().strip()
         current = typed or core.match_site(self.photo["title"], sites)
         suggestion, self.why = core.suggest_site(sites, self.photo["here"])
+        # a description counts only if it is one of that day's sites
+        described = core.match_site(self.photo["description"], sites)
+        if described in [s["name"] for s in sites]:
+            suggestion, self.why = described, "from the description"
         self.auto_title = not current
+        if self.auto_title:
+            self.chosen.discard("title")
         self.title.blockSignals(True)
         self.title.clear()
         self.title.addItems(["", *(s["name"] for s in sites)])
@@ -150,7 +182,8 @@ class Row:
 
     def values(self):
         return (self.author.currentText(), self.title.currentText().strip(),
-                self.subject.currentText(), core.parse_date(self.date.text()) or "")
+                self.subject.currentText(), core.parse_date(self.date.text()) or "",
+                core.lines_of(self.comment.toPlainText()))
 
     def bad_date(self):
         text = self.date.text().strip()
@@ -162,39 +195,84 @@ class Row:
             return False
         return not key or not core.author_agrees(now, key, self.window.data["authors"][key])
 
+    def choose(self, field):
+        """Note that the user set this field, even to the value it already showed."""
+        self.chosen.add(field)
+        self.refresh()
+
     def refresh(self, *_):
-        author, title, subject, date = self.cells
+        """
+        Outline what Save would do to each field: nothing (none), write the
+        app's value (amber) or the user's (green). Red is for things to check.
+        """
+        author, title, subject, date, comment = self.cells
         now = self.photo
-        if self.author_disagrees():
+        changing = core.changed_fields(core.changes(now, *self.window.written(self)))
+
+        def colour(field):
+            if field not in changing:
+                return None
+            return "green" if field in self.chosen else "amber"
+
+        def was(field, value, new):
+            """The note for a field: what Save does to what is in the photo."""
+            if field not in changing:
+                return ""
+            if not now[field]:
+                return new
+            return f"in photo: {now[field]}" if now[field] != value else "completes other tags"
+
+        key = self.author.currentText()
+        full = self.window.data["authors"].get(key, "")
+        # red asks the user to look; once they have picked a name it is their change
+        if self.author_disagrees() and not (key and "author" in self.chosen):
             author.mark("red", f"in photo: {now['author']}",
                         f"The photo says: {now['author']}\n" +
-                        ("It will be replaced." if self.author.currentText() else
-                         "It will be left as it is."))
+                        ("It will be replaced." if key else "It will be left as it is."))
         else:
-            full = self.window.data["authors"].get(self.author.currentText(), "")
-            author.mark(None, "" if full else "not set", full)
+            author.mark(colour("author"),
+                        was("author", full, "not in photo") or ("" if full or now["author"] else "not set"),
+                        full)
 
         chosen = self.title.currentText().strip()
-        sites = [s["name"] for s in self.day_sites()]
-        if not chosen:
-            title.mark("amber", self.why)
-        elif now["title"] and chosen != now["title"]:
-            title.mark("amber", f"in photo: {now['title']}", f"Replaces: {now['title']}")
-        elif chosen not in sites:
-            title.mark("amber", "not a listed site for this date")
-        else:
-            title.mark(None, self.why if self.auto_title else "")
+        note = was("title", chosen, self.why if self.auto_title else "not in photo")
+        if "title" not in changing:
+            if not chosen:
+                note = self.why
+            elif chosen not in [s["name"] for s in self.day_sites()]:
+                note = "not a listed site for this date"
+        title.mark(colour("title"), note,
+                   f"Replaces: {now['title']}" if note.startswith("in photo") else "")
 
         chosen = self.subject.currentText()
-        if now["subject"] and chosen and chosen != now["subject"]:
-            subject.mark("amber", f"in photo: {now['subject']}", f"Replaces: {now['subject']}")
+        note = was("subject", chosen, "not in photo")
+        if note == "completes other tags":
+            note = "adds it to keywords"
+        listed = self.window.data["subjects"]
+        shown = chosen or core.match_subject(now["subject"], listed)
+        if shown and shown not in listed:
+            subject.mark("red", "not on the list, remains as is",
+                         f"The photo says: {now['subject']}\nIt is kept unless you choose another.")
         else:
-            subject.mark(None, "" if chosen else "not set")
+            subject.mark(colour("subject"),
+                         note or ("" if chosen or now["subject"] else "not set"))
 
         if self.bad_date():
             date.mark("red", "use YYYY-MM-DD")
         else:
-            date.mark(None, "" if self.date.text().strip() else "no date")
+            note = "not in photo" if "date" in changing else ""
+            if "date" in changing and core.parse_date(now["meta"].get(core.TAGS["date"][0])):
+                note = "changes the date"
+            date.mark(colour("date"), note or ("" if self.date.text().strip() else "no date"))
+
+        before = core.lines_of(now["comment"])
+        typed = core.lines_of(self.comment.toPlainText())
+        note = ""
+        if "comment" in changing:
+            note = "replaces the comment" if before else "new comment"
+        elif before and not typed:
+            note = "empty: old one is kept"
+        comment.mark(colour("comment"), note, f"In photo: {before}" if before and typed != before else "")
         self.window.update_status()
 
 
@@ -211,6 +289,7 @@ class Window(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"The imported site list is unreadable: {e}")
             self.data = core.load_data()
         self.rows, self.thumbs = [], []
+        self.loading = False
 
         self.drop = QPushButton("Drop photos or folders here, or click to browse")
         self.drop.setMinimumHeight(52)
@@ -219,7 +298,7 @@ class Window(QMainWindow):
 
         self.table = QTableWidget(0, len(WIDTHS))
         self.table.setHorizontalHeaderLabels(
-            ["", "Filename", "Author", "Title (site)", "Subject", "Date"])
+            ["", "Filename", "Author", "Title (site)", "Subject", "Date", "Comments"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -229,7 +308,10 @@ class Window(QMainWindow):
         header = self.table.horizontalHeader()
         for i, width in enumerate(WIDTHS):
             self.table.setColumnWidth(i, width)
-        header.setSectionResizeMode(NAME_COL, QHeaderView.Stretch)
+        header.setSectionResizeMode(COMMENT_COL, QHeaderView.Stretch)
+        # a long filename keeps its start and its end; the tooltip has all of it
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideMiddle)
 
         # the "set all rows" dropdowns, kept over their columns
         self.above = QWidget()
@@ -273,8 +355,8 @@ class Window(QMainWindow):
         layout.addWidget(self.table, 1)
         layout.addLayout(bottom)
         self.setCentralWidget(body)
-        self.setMinimumWidth(900)
-        self.resize(1080, 260)
+        self.setMinimumWidth(980)
+        self.resize(1160, 260)
 
         self.thumb_timer = QTimer(self)
         self.thumb_timer.timeout.connect(self.next_thumbnail)
@@ -326,31 +408,74 @@ class Window(QMainWindow):
         self.add(paths)
 
     def add(self, paths):
+        if self.loading:            # a second drop while the first is still being read
+            return
         listed = {row.photo["path"] for row in self.rows}
         new = [p for p in core.find_images(paths) if p not in listed]
         if not new:
             return
-        # no wait cursor: setting one crashes Qt on recent macOS
-        self.status.setText(f"Reading {len(new)} photo{'' if len(new) == 1 else 's'}…")
-        self.status.repaint()
+        self.loading = True
         try:
-            photos = core.read_photos(new)
-        except (OSError, RuntimeError) as e:
-            self.update_status()
-            QMessageBox.critical(self, APP_NAME, f"Could not read the photos:\n{e}")
-            return
-        for photo in photos:
-            self.append(photo)
+            error, stopped, unread = self.load(new)
+        finally:
+            self.loading = False
         self.fit_height()
         self.update_status()
-        if len(photos) < len(new):
-            QMessageBox.warning(self, APP_NAME,
-                                f"{len(new) - len(photos)} files could not be read as photos.")
+        if self.thumbs:
+            self.thumb_timer.start(0)
+        if error:
+            QMessageBox.critical(self, APP_NAME, f"Could not read the photos:\n{error}")
+        elif unread and not stopped:
+            QMessageBox.warning(self, APP_NAME, f"{unread} files could not be read as photos.")
+
+    def load(self, paths):
+        """Add rows for paths, showing progress. Returns (error, stopped, unreadable)."""
+        # no wait cursor: setting one crashes Qt on recent macOS
+        total = len(paths)
+        progress = QProgressDialog(f"Reading {total} photo{'' if total == 1 else 's'}…",
+                                   "Stop", 0, total, self)
+        progress.setWindowTitle(APP_NAME)
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumWidth(320)
+        # at once for a big folder; a few photos are done before it would be seen
+        progress.setMinimumDuration(0 if total > 20 else 1000)
+        progress.setValue(0)
+        QApplication.processEvents()
+        done = unread = 0
+        error, stopped = None, False
+        self.table.setUpdatesEnabled(False)     # draw the rows once, at the end
+        self.table.setRowCount(len(self.rows) + total)      # much quicker than one by one
+        for start in range(0, total, BATCH):
+            batch = paths[start:start + BATCH]
+            try:
+                photos = core.read_photos(batch)
+            except (OSError, RuntimeError) as e:
+                error = e
+                break
+            unread += len(batch) - len(photos)
+            for photo in photos:
+                self.append(photo)
+                done += 1
+                if done % 10 == 0:
+                    progress.setLabelText(f"Loading photos… {done} of {total}")
+                    progress.setValue(done)
+                    QApplication.processEvents()
+                    if progress.wasCanceled():
+                        stopped = True
+                        break
+            if stopped:
+                break
+        self.table.setRowCount(len(self.rows))      # drop any not filled
+        self.table.setUpdatesEnabled(True)
+        progress.reset()
+        progress.deleteLater()
+        return error, stopped, unread
 
     def append(self, photo):
-        row, at = Row(self, photo), self.table.rowCount()
+        row, at = Row(self, photo), len(self.rows)
         self.rows.append(row)
-        self.table.insertRow(at)
+        if at >= self.table.rowCount():
+            self.table.insertRow(at)
         thumb = QTableWidgetItem()
         thumb.setTextAlignment(Qt.AlignCenter)
         thumb.setToolTip("Click to see the whole photo")
@@ -359,11 +484,11 @@ class Window(QMainWindow):
         for column, item in ((THUMB_COL, thumb), (NAME_COL, name)):
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.table.setItem(at, column, item)
-        for column, cell in zip((AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL), row.cells):
+        row.refresh()               # before the cells are in the table: much quicker
+        for column, cell in zip((AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL),
+                                row.cells):
             self.table.setCellWidget(at, column, cell)
-        row.refresh()
         self.thumbs.append((thumb, photo["path"]))
-        self.thumb_timer.start(0)
 
     def next_thumbnail(self):
         if not self.thumbs:
@@ -394,6 +519,7 @@ class Window(QMainWindow):
             for i, row in enumerate(self.rows):
                 if not chosen or i in chosen:
                     getattr(row, field).setCurrentText(value)
+                    row.choose(field)
         combo.setCurrentIndex(0)
 
     def remove_selected(self):
@@ -413,7 +539,7 @@ class Window(QMainWindow):
         self.update_status()
 
     def update_status(self):
-        if not hasattr(self, "save_button"):
+        if not hasattr(self, "save_button") or self.loading:
             return
         n = len(self.rows)
         parts = [f"{n} photo{'' if n == 1 else 's'}"]
@@ -460,10 +586,16 @@ class Window(QMainWindow):
         if not work:
             QMessageBox.information(self, APP_NAME, "Nothing to change.")
             return
-        replaced = sum(row.author_disagrees() and "IFD0:Artist" in write for row, write in work)
         question = f"Rewrite {len(work)} photo{'' if len(work) == 1 else 's'}?"
-        if replaced:
-            question += f"\n\nThe author already in {replaced} of them will be replaced."
+        authors = [row for row, write in work if "author" in core.changed_fields(write)]
+        if authors:
+            added = sum(not row.photo["author"] for row in authors)
+            different = sum(row.author_disagrees() for row in authors)
+            counts = [(different, "replace a different name or spelling"),
+                      (len(authors) - different - added, "write the same person's name in full"),
+                      (added, "add a name where there is none")]
+            question += f"\n\nAuthor is written in {len(authors)} of them:"
+            question += "".join(f"\n    {n}  {what}" for n, what in counts if n)
         if QMessageBox.question(self, APP_NAME, question) != QMessageBox.Yes:
             return
         progress = QProgressDialog("Saving…", "Stop", 0, len(work), self)
@@ -489,8 +621,8 @@ class Window(QMainWindow):
         QMessageBox.information(self, APP_NAME, message)
 
     def written(self, row):
-        author, title, subject, date = row.values()
-        return self.data["authors"].get(author, ""), title, subject, date
+        author, title, subject, date, comment = row.values()
+        return self.data["authors"].get(author, ""), title, subject, date, comment
 
     def reload(self, saved):
         """Show the saved rows as their files now are."""
@@ -498,6 +630,7 @@ class Window(QMainWindow):
         for row in saved:
             if row.photo["path"] in fresh:
                 row.photo = fresh[row.photo["path"]]
+                row.chosen.clear()
                 row.refresh()
 
 
@@ -512,10 +645,12 @@ def selftest():
         assert image.save(str(path), "JPG"), "no JPEG support"
         full = next(v for v in data["authors"].values() if ":" in v)
         photo = core.read_photos([path])[0]
-        core.save(path, core.changes(photo, full, "Tham Din", "Feature", "2026-12-03"))
+        note = "ຄຳເຫັນ \\ one & <two>\nความเห็น $three @four &amp;"
+        core.save(path, core.changes(photo, full, "Tham Din", "Feature", "2026-12-03", note))
         now = core.read_photos([path])[0]
         assert (now["author"], now["title"], now["subject"], now["date"]) == \
             (full.strip(), "Tham Din", "Feature", "2026-12-03"), now
+        assert now["comment"] == note, now["comment"]
 
 
 def main():

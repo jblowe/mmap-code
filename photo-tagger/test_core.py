@@ -52,10 +52,12 @@ class Writing(unittest.TestCase):
     def test_empty_values_never_erase(self):
         self.assertEqual(core.changes(photo(author="A", title="B"), "", "", "", ""), {})
 
-    def test_new_title_replaces_the_description_too(self):
+    def test_descriptions_are_never_written(self):
         old = photo(title="Ban Chom Ngua")
         written = core.changes(old, "", "That Bosot", "", "")
-        self.assertEqual(written["XMP-dc:Description"], "That Bosot")
+        self.assertEqual(set(written), {"IFD0:XPTitle", "XMP-dc:Title"})
+        written = core.changes(old, "A", "That Bosot", "People", "2026-12-04", "c")
+        self.assertFalse(set(written) & set(core.DESCRIPTIONS))
 
     def test_subject_is_also_a_keyword_and_others_are_kept(self):
         old = photo(subject="Feature")
@@ -71,6 +73,19 @@ class Writing(unittest.TestCase):
         written = core.changes(photo(date="2026:12:03 09:04:01"), "", "", "", "2026-12-04")
         self.assertEqual(written, {"ExifIFD:DateTimeOriginal": "2026:12:04 09:04:01"})
         self.assertEqual(core.changes(photo(date="2026:12:03 09:04:01"), "", "", "", "2026-12-03"), {})
+
+    def test_comment_keeps_line_breaks_and_is_written_only_when_edited(self):
+        written = core.changes(photo(), "", "", "", "", "one\r\ntwo\n")
+        self.assertEqual(written, {t: "one\ntwo" for t in core.TAGS["comment"]})
+        old = {"meta": {"ExifIFD:UserComment": "one\r\ntwo"}}
+        self.assertEqual(core.changes(old, "", "", "", "", "one\ntwo"), {})
+        self.assertEqual(core.changes(old, "", "", "", "", ""), {})
+        self.assertEqual(core.argument("A", "<x&y>\nz"), "-A=&lt;x&amp;y&gt;&#xa;z")
+
+    def test_changed_fields(self):
+        written = core.changes(photo(), "A", "", "People", "2026-12-04", "c")
+        self.assertEqual(core.changed_fields(written), {"author", "subject", "date", "comment"})
+        self.assertEqual(core.changed_fields({core.KEYWORDS: ["x"]}), {"subject"})
 
     def test_site_list_import(self):
         with tempfile.TemporaryDirectory() as folder:
