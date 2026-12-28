@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Import the site story documents. Rerunnable: the story tables are truncated and reloaded."""
+"""Add new site story documents to the database. Stories already there are left as they are."""
 import argparse
 import json
 import re
 import sys
 import tomllib
+from datetime import date
 from pathlib import Path
 
 import psycopg2
@@ -16,7 +17,7 @@ from report import write_report
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SOURCE = (Path.home() / "Library/CloudStorage/Box-Box/MMAP-Laos/MMAP/Luang Prabang/"
-                  "Site catalog/Site Stories")
+                  "Site catalog/Site Stories to load")
 
 
 def story_key(path):
@@ -110,13 +111,22 @@ def pair_interviewers(found, fix):
     return lo_for_en, en_for_lo
 
 
-def build(found, cfg, review, translations, warnings):
+def add_known_names(known, lo_for_en, en_for_lo):
+    """Names already in the database count too: a new story may give only the Lao."""
+    for p in known:
+        if p["Name_En"] and p["Name_Lo"]:
+            lo_for_en.setdefault(database.name_key(p["Name_En"]), p["Name_Lo"])
+            en_for_lo.setdefault(norm(p["Name_Lo"]), p["Name_En"])
+
+
+def build(found, cfg, review, translations, warnings, known=()):
     reviews = {r["key"]: r for r in review.get("story", [])}
     overrides = {s["key"]: s for s in cfg.get("story", [])}
     aliases = review.get("person_aliases", {})
     fix = lambda name: aliases.get(name, name)
 
     lo_for_en, en_for_lo = pair_interviewers(found, fix)
+    add_known_names(known, lo_for_en, en_for_lo)
 
     stories, people, first_date = [], {}, {}
     ordered = sorted(found.items(), key=lambda kv: str((kv[1][1]["en"] or kv[1][1]["lo"])["date"]))
@@ -224,8 +234,6 @@ def build(found, cfg, review, translations, warnings):
 def write_json(outdir, stories):
     folder = outdir / "stories"
     folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("story *.json"):
-        old.unlink()
     for s in stories:
         village = (s["village"]["name_en"] or "unknown").replace(" ", "_")
         doc = {k: s[k] for k in ("source_file", "text_hash", "village", "title")}
@@ -256,15 +264,25 @@ def main():
     found, skipped = collect(args.source, warnings)
     if not found:
         sys.exit(f"No stories found in {args.source}; database left unchanged.")
+    conn = psycopg2.connect(args.dsn)
+    with conn, conn.cursor() as cur:
+        loaded = {story_key(Path(f)): i for i, f in database.loaded_stories(cur)}
+        known = database.existing_people(cur)
+    for key in [k for k in found if k in loaded]:
+        path, _ = found.pop(key)
+        skipped.append(f"{path.name} (already loaded as story {loaded[key]}; left as it is)")
+    if not found:
+        conn.close()
+        sys.exit("Nothing new to load; database left unchanged.\n  " + "\n  ".join(skipped))
     if args.no_translate:
         translations = (tomllib.loads(args.translations.read_text(encoding="utf-8"))
                         if args.translations.exists() else {})
     else:  # also on a dry run: translations are kept, so each is paid for once
-        _, names = pair_interviewers(found, lambda n: review.get("person_aliases", {}).get(n, n))
+        lo_names, names = pair_interviewers(found, lambda n: review.get("person_aliases", {}).get(n, n))
+        add_known_names(known, lo_names, names)
         translations = translate.fill(found, args.translations, cfg["village"], names, warnings)
-    stories, people, first_date = build(found, cfg, review, translations, warnings)
+    stories, people, first_date = build(found, cfg, review, translations, warnings, known)
 
-    conn = psycopg2.connect(args.dsn)
     try:
         with conn.cursor() as cur:
             used = {s["village_cfg"]["name"]: s["village_cfg"] for s in stories if s["village_cfg"]}
@@ -272,7 +290,7 @@ def main():
             for s in stories:
                 s["village"]["id"] = s["village_cfg"]["id"] if s["village_cfg"] else None
                 s["site_ids"] = database.match_sites(cur, s["site_names"], warnings, s["key"])
-            database.reload_tables(cur, stories, people)
+            database.add_stories(cur, stories, people)
             added = database.added_villages(cur)
         new = [v for v in used.values() if v.get("new")]
         if args.dry_run:
@@ -283,11 +301,13 @@ def main():
         conn.close()
 
     write_json(args.output, stories)
-    report = args.output / "Site stories - Lao-English differences.docx"
+    report = args.output / f"Site stories - Lao-English differences {date.today()}.docx"
     write_report(report, stories, added, skipped, warnings)
 
-    print(f"{'DRY RUN (rolled back): ' if args.dry_run else ''}{len(stories)} stories, "
-          f"{len(people)} participants")
+    print(f"{'DRY RUN (rolled back): ' if args.dry_run else ''}{len(stories)} new stories, "
+          f"{len(people)} participants in them")
+    for s in skipped:
+        print("SKIPPED", s)
     print(f"Villages added this run: {len(new)}" + "".join(f"\n  {v['id']}  {v['name']}" for v in new))
     for s in stories:
         if s["review_status"] != "reviewed":

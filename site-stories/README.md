@@ -5,11 +5,11 @@ Imports the village interview documents (.docx, Lao and English) into the MMAP d
 ```bash
 python3 import_stories.py --dry-run   # writes the output files, leaves the database unchanged
                                       # (add --output DIR to keep the last real run's files)
-python3 import_stories.py             # reloads the story tables in the local `mmap` database
+python3 import_stories.py             # adds new stories to the local `mmap` database
 python3 -m unittest discover -s tests
 ```
 
-Options: `--source` (document folder, defaults to the Box "Site Stories" folder),
+Options: `--source` (document folder, defaults to the Box "Site Stories to load" folder),
 `--dsn` (default `dbname=mmap`), `--output`, `--review`, `--translations`. Needs `requirements.txt`.
 
 ## Where to run it
@@ -25,14 +25,16 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
   "bilingle", "_jw" or "_edit", the newest is used.
 - Reads two forms of document: the 2025 site stories (four sections) and the village stories of
   December 2026 (settlement history, archaeological sites, sites surveyed, evidence).
-- **Truncates and reloads** `tblStories`, `tblParticipants`, `tblStoryParticipants` and
-  `tblStorySites` in one transaction. Edits made to these tables by hand are lost: change the
-  documents or the files below.
-  This includes corrections made in `../tblsite-editor`, which edits `tblStories` directly. IDs can differ between runs.
+- **Adds only new stories** to `tblStories`, `tblParticipants`, `tblStoryParticipants` and
+  `tblStorySites`, in one transaction. A document whose story is already in the database
+  (same name, apart from "bilingle", "_jw" or "_edit") is skipped, so corrections made in
+  `../tblsite-editor` are kept. To correct a loaded story, use the editor.
+- A person already in the database is reused; only their empty fields are filled.
+- After loading, move the documents to "Site Stories already loaded" yourself.
 - Adds villages listed in `stories.toml` that are missing from `tblVillage` (never removes or
   updates one). Added rows have a `Comments` value starting "Added by site-stories import".
-- Writes, in `output/` (gitignored): one JSON file per story, and
-  `Site stories - Lao-English differences.docx`. Both are overwritten.
+- Writes, in `output/` (gitignored): one JSON file per new story, and
+  `Site stories - Lao-English differences <date>.docx` covering the stories of that run.
 
 ## When new stories arrive
 

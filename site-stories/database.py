@@ -1,8 +1,8 @@
-"""Village lookup/creation and the truncate-and-reload of the story tables."""
+"""Village lookup/creation and adding stories to the story tables."""
 import re
 from datetime import date
 
-from parse import SECTIONS
+from parse import SECTIONS, norm
 
 ADDED_MARK = "Added by site-stories import"
 
@@ -107,6 +107,41 @@ def match_sites(cur, names, warnings, story):
     return found
 
 
+def loaded_stories(cur):
+    cur.execute("""SELECT to_regclass('"tblStories"')""")
+    if cur.fetchone()[0] is None:
+        return []
+    cur.execute('SELECT "Story_ID", "Source_File" FROM "tblStories" WHERE "Source_File" IS NOT NULL')
+    return cur.fetchall()
+
+
+def existing_people(cur):
+    """Everyone already in the database, with the villages of their stories."""
+    cur.execute("""SELECT to_regclass('"tblParticipants"')""")
+    if cur.fetchone()[0] is None:
+        return []
+    cur.execute('SELECT p."Participant_ID", p."Name_En", p."Name_Lo", array_agg(s."Village_ID")'
+                ' FROM "tblParticipants" p'
+                ' LEFT JOIN "tblStoryParticipants" sp USING ("Participant_ID")'
+                ' LEFT JOIN "tblStories" s USING ("Story_ID")'
+                ' GROUP BY 1, 2, 3 ORDER BY 1')
+    return [{"Participant_ID": i, "Name_En": en, "Name_Lo": lo, "villages": set(v)}
+            for i, en, lo, v in cur.fetchall()]
+
+
+def find_person(known, person, villages):
+    """The Participant_ID of someone already there, or None."""
+    name = (person.get("name_en") or "").strip()
+    if name:
+        hits = [r for r in known if name_key(r["Name_En"]) == name_key(name)]
+        if " " not in name:     # one name: the same person only in the same village
+            hits = [r for r in hits if r["villages"] & villages]
+    else:
+        lo = norm(person.get("name_lo") or "")
+        hits = [r for r in known if lo and norm(r["Name_Lo"] or "") == lo]
+    return hits[0]["Participant_ID"] if hits else None
+
+
 def _insert(cur, table, row, returning=None):
     cols = ", ".join(f'"{c}"' for c in row)
     sql = f'INSERT INTO "{table}" ({cols}) VALUES ({", ".join(["%s"] * len(row))})'
@@ -116,18 +151,30 @@ def _insert(cur, table, row, returning=None):
     return cur.fetchone()[0] if returning else None
 
 
-def reload_tables(cur, stories, people):
+def add_stories(cur, stories, people):
+    """Add these stories. Nothing already there is replaced: blanks in a person may be filled."""
     cur.execute(SCHEMA)
-    cur.execute('TRUNCATE "tblStorySites", "tblStoryParticipants", "tblStories", "tblParticipants"'
-                " RESTART IDENTITY")
+    known = existing_people(cur)
+    villages = {}
+    for s in stories:
+        for k in s["informant_keys"] + s["interviewer_keys"]:
+            villages.setdefault(k, set()).add(s["village"]["id"])
     ids = {}
     for key, p in people.items():
-        ids[key] = _insert(cur, "tblParticipants", {
+        row = {
             "Honorific_En": p.get("honorific_en"), "Honorific_Lo": p.get("honorific_lo"),
             "Name_En": p.get("name_en"), "Name_Lo": p.get("name_lo"), "Age": p.get("age"),
             "Occupation_En": p.get("occupation_en"), "Occupation_Lo": p.get("occupation_lo"),
             "Ethnicity_En": p.get("ethnicity_en"), "Ethnicity_Lo": p.get("ethnicity_lo"),
-        }, returning="Participant_ID")
+        }
+        found = find_person(known, p, villages.get(key, set()))
+        if found is None:
+            ids[key] = _insert(cur, "tblParticipants", row, returning="Participant_ID")
+        else:
+            ids[key] = found
+            sets = ", ".join(f'"{c}" = coalesce("{c}", %s)' for c in row)
+            cur.execute(f'UPDATE "tblParticipants" SET {sets} WHERE "Participant_ID" = %s',
+                        [*row.values(), found])
     for s in stories:
         row = {
             "Village_ID": s["village"]["id"],
@@ -145,7 +192,7 @@ def reload_tables(cur, stories, people):
         sid = _insert(cur, "tblStories", row, returning="Story_ID")
         for role, keys in (("informant", s["informant_keys"]), ("interviewer", s["interviewer_keys"])):
             for seq, k in enumerate(keys, 1):
-                _insert(cur, "tblStoryParticipants", {
-                    "Story_ID": sid, "Participant_ID": ids[k], "Role": role, "Seq": seq})
+                cur.execute('INSERT INTO "tblStoryParticipants" ("Story_ID", "Participant_ID", "Role", "Seq")'
+                            " VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", (sid, ids[k], role, seq))
         for rec in s["site_ids"]:
             _insert(cur, "tblStorySites", {"Story_ID": sid, "Site_Record_No": rec})

@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import parse  # noqa: E402
+from database import find_person  # noqa: E402
 import tomllib  # noqa: E402
 import translate  # noqa: E402
 from import_stories import find_village, story_key  # noqa: E402
@@ -69,6 +70,20 @@ class ParseTests(unittest.TestCase):
     def test_story_key(self):
         for name in ("A Site-bilingle.docx", "A Site- bilingle_jw.docx", "A Site bilngle.docx", "A Site _edit.docx"):
             self.assertEqual(story_key(Path(name)), "A Site")
+
+
+class PeopleTests(unittest.TestCase):
+    KNOWN = [{"Participant_ID": 1, "Name_En": "Test Person", "Name_Lo": None, "villages": {7}},
+             {"Participant_ID": 2, "Name_En": "Single", "Name_Lo": None, "villages": {7}},
+             {"Participant_ID": 3, "Name_En": None, "Name_Lo": "ທົດສອບ", "villages": set()}]
+
+    def test_reuses_someone_already_loaded(self):
+        self.assertEqual(find_person(self.KNOWN, {"name_en": "test  person"}, {9}), 1)
+        self.assertEqual(find_person(self.KNOWN, {"name_lo": "ທົດສອບ"}, {9}), 3)
+
+    def test_one_word_name_needs_the_same_village(self):
+        self.assertEqual(find_person(self.KNOWN, {"name_en": "Single"}, {7}), 2)
+        self.assertIsNone(find_person(self.KNOWN, {"name_en": "Single"}, {9}))
 
 
 if __name__ == "__main__":
