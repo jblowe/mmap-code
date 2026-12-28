@@ -167,14 +167,17 @@ label_to_field: Dict[str, str] = {
     "Description:": "sitedesc_s",
     "Date Recorded:": "year_recorded_s",
     "Visit date:": "site_date_s",
-    "Access:": "acces_s",
+    "Access:": "acces_ss",
     "Nearest Village:": "vill_name_s",
     "District:": "district_s",
     "Province:": "province_s",
+    "Country:": "country_s",
     "Ethnicity:": "ethnicity_s",
     "Revisited:": "revisited_s",
     "Closest River:": "nrprimrv_s",
     "Closest Stream:": "nrsecrv_s",
+    "River proximity:": "env_contxt_s",
+    "Survey team:": "river_team_s",
     "Visit Comments:": "visit_comm_s",
     "Excavation Priority:": "exc_pri_s",
 
@@ -183,51 +186,44 @@ label_to_field: Dict[str, str] = {
     "Latitude:": "point_y_s",
     "Longitude:": "point_x_s",
     "Length:": "dimena_s",
+    "Length bearing:": "dimaorient_s",
     "Width:": "dimenb_s",
+    "Width bearing:": "dimborient_s",
     "Depth:": "estdepth_s",
     "Time Spent:": "time_spent_s",
-
-    # --- Site Characteristics ---
-    "Site Characteristics": "heading",
-    "Site Characteristics:": "site_characteristics_s",
-    "Site Characteristics Comments:": "site_comm_s",
-
-    # --- Site Conditions ---
-    "Site Conditions": "heading",
-    "Site Conditions Comments:": "condcomm_s",
-    "Cave floor:": "cave_fl_s",
-    "Cave mouth height:": "cvmthht_s",
-    "Cave mouth width:": "cvmthwd_s",
-    "Cave mouth direction:": "cvmthdir_s",
-    "Height above terrace (m):": "cvhtterr_s",
-    "Cave moisture:": "cavemoist_s",
-    "Pictographs:": "pictograph_s",
-
-    # --- Recent Disturbance ---
-    "Disturbances": "heading",
-    "Disturbance:": "recent_disturbance_s",
-    "Disturbance Comments:": "distcomm_s",
-
-    # --- Past Site Functions ---
-    "Past Site Functions": "heading",
-    "Past Site Function:": "past_site_functions_s",
-    "Kiln type:": "kiln_func_s",
-    "Rock art age:": "rockartage_s",
-    "Past Functions Comments:": "pastfcomm_s",
-
-    # --- Environmental Conditions ---
-    "Environmental Conditions": "heading",
-    "Environment:": "environment_s",
-    "Environmental Comments:": "envcomm_s",
-    "Vegetation:": "natveg_s",
-
-    # --- Artifact Info ---
-    "Artifact Info": "heading",
-    "Artifacts Present:": "artifacts_present_s",
-    "Artifacts:": "oth_art_s",
-    "Artifact Comments:": "artcomm_s",
-    "Bag ID:": "bag_id_s",
 }
+
+# One row per category: (category, [(label, field), ...], comments field). A field
+# with no label is that category's ticked boxes.
+SUMMARY: List[Tuple[str, List[Tuple[str, str]], str]] = [
+    ("Site characteristics", [("", "site_characteristics_ss")], "site_comm_s"),
+    ("Caves", [("", "caves_ss"),
+               ("Floor", "cave_fl_s"),
+               ("Mouth height", "cvmthht_s"),
+               ("Mouth width", "cvmthwd_s"),
+               ("Mouth direction", "cvmthdir_s"),
+               ("Height above terrace (m)", "cvhtterr_s"),
+               ("Moisture", "cavemoist_s"),
+               ("Pictographs", "pictograph_s")], ""),
+    ("Other conditions", [("", "other_conditions_ss")], "condcomm_s"),
+    ("Disturbances", [("", "recent_disturbance_ss")], "distcomm_s"),
+    ("Past site functions", [("", "past_site_functions_ss"),
+                             ("Kiln type", "kiln_func_s"),
+                             ("Rock art age", "rockartage_s")], "pastfcomm_s"),
+    ("Environment", [("", "environment_ss"),
+                     ("Vegetation", "natveg_s"),
+                     ("Crops", "crops_s"),
+                     ("Wild edible plants", "wldedpl_s"),
+                     ("Industrial plants", "indplant_s"),
+                     ("Fauna", "fauna_s")], "envcomm_s"),
+    ("Artifacts", [("", "artifacts_present_ss"),
+                   ("Other", "oth_art_s"),
+                   ("Bag ID", "bag_id_s")], "artcomm_s"),
+    ("Images", [("", "image_info_ss")], "imagecomm_s"),
+]
+
+# measurements where 0 means nothing was entered
+BLANK_IF_ZERO = {"cvmthht_s", "cvmthwd_s", "cvhtterr_s", "dimaorient_s", "dimborient_s"}
 
 # Image types (Map handled separately)
 IMAGE_TYPES: List[Tuple[str, str]] = [
@@ -274,6 +270,40 @@ def get_filename(path: str) -> str:
     return path.replace("\\", "/").split("/")[-1]
 
 
+def field_value(row: dict, field: str) -> str:
+    v = (row.get(field) or "").strip()
+    if field.endswith("_ss"):
+        return ", ".join(part for part in v.split("|") if part)
+    if field in BLANK_IF_ZERO:
+        try:
+            return v if float(v) else ""
+        except ValueError:
+            return v
+    return v
+
+
+def render_summary(row: dict) -> str:
+    """The ticked boxes, details and comments for each category, as one table."""
+    body = []
+    for category, fields, comment_field in SUMMARY:
+        lines = []
+        for label, field in fields:
+            v = field_value(row, field)
+            if v and label:
+                lines.append(f"<div><span class='detail'>{escape(label)}:</span> {meta_value(v)}</div>")
+            elif v:
+                lines.append(f"<div>{meta_value(v)}</div>")
+        comment = field_value(row, comment_field) if comment_field else ""
+        if lines or comment:
+            body.append(f"<tr><th class='meta-label'>{escape(category)}</th>"
+                        f"<td class='meta-value'>{''.join(lines)}</td>"
+                        f"<td class='meta-value'>{meta_value(comment)}</td></tr>")
+    if not body:
+        return ""
+    return ('<table class="summary-table"><thead><tr><th></th><th>Characteristics</th>'
+            f'<th>Comments</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+
+
 def render_metadata_column(row: dict) -> str:
     sections = []
     current_heading = None
@@ -294,7 +324,7 @@ def render_metadata_column(row: dict) -> str:
             continue
         if not field:
             continue
-        v = (row.get(field) or "").strip()
+        v = field_value(row, field)
         if not v and not (field == "vill_name_s" and has_story(row)):
             continue
         current_rows.append((label, v))
@@ -381,6 +411,7 @@ def render_metadata_column(row: dict) -> str:
                 )
             html_parts.append("</tbody></table>")
 
+    html_parts.append(render_summary(row))
     return "\n".join(html_parts)
 
 
@@ -634,6 +665,11 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
 .meta-table-inner { width: 100%; border-collapse: collapse; }
 .meta-label { text-align: left; vertical-align: top; width: 40%; padding: 3px 4px; font-weight: 600; }
 .meta-value { vertical-align: top; padding: 3px 4px; }
+.summary-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 10px 0 8px; font-size: 0.92em; }
+.summary-table th, .summary-table td { border: 1px solid #ddd; padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.summary-table thead th { background: #f4f4f4; font-weight: 600; }
+.summary-table thead th:first-child, .summary-table .meta-label { width: 22%; }
+.summary-table .detail { font-weight: 600; }
 .dubious { color: #c00; font-weight: 600; }
 /* ----- Geo section extras ----- */
 .geo-meta-cell { vertical-align: top; padding-right: 6px; }
@@ -665,6 +701,8 @@ body { font-family: -apple-system, Roboto, Arial, sans-serif; background: #f8f9f
     .sec-heading { font-size: 0.9rem; margin: 4px 0 2px 0; padding-bottom: 1px; }
     .meta-label, .meta-value { padding: 1px 2px; font-size: 0.85em; }
     .meta-table { margin-bottom: 3px; }
+    .summary-table { margin: 4px 0 3px; font-size: 0.82em; }
+    .summary-table th, .summary-table td { padding: 1px 2px; }
     .geo-map-thumb { max-width: 90px; }
     .geo-iframe { display: none !important; }
     .story-link { display: none; }

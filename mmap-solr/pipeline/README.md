@@ -90,7 +90,7 @@ what has been copied is recorded in `PHOTO_DIR/nightly-photos-state.json`.
 ```
 
 The report is `reports/photos.md` and `reports/photos.txt`. A run stops rather
-than remove or set aside more than 200 files; `--max-changes` raises that.
+than remove or set aside more than 1,000 files; `--max-changes` raises that.
 It needs ExifTool (`apt install libimage-exiftool-perl`) and `rclone` with a
 remote called `box`. Tests: `python3 -m unittest test_nightly_photos`, in
 this folder.

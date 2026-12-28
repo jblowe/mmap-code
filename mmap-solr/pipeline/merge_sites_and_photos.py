@@ -34,6 +34,9 @@ from collections import defaultdict
 IN_DELIM = "\t"   # input files are tab-separated
 OUT_DELIM = "\t"   # output file uses tabs too
 JOIN_DELIM = "|"  # concatenation delimiter for multi-values
+MULTI_VALUED = ("acces", "site_characteristics", "site_conditions", "caves", "other_conditions",
+                "recent_disturbance", "past_site_functions", "environment", "artifacts_present",
+                "image_info")
 
 
 def read_photo_data(photos_path):
@@ -90,8 +93,16 @@ def merge_sites(sites_path, photos_path, out_path):
         site_rows = list(site_reader)
         site_fieldnames = site_reader.fieldnames or []
 
+    # lists arrive from the view joined with "; " and leave as multi-valued fields
+    multi = [n for n in MULTI_VALUED if f"{n}_s" in site_fieldnames]
+    for row in site_rows:
+        for n in multi:
+            values = (row.pop(f"{n}_s") or "").split(";")
+            row[f"{n}_ss"] = JOIN_DELIM.join(v.strip() for v in values if v.strip())
+
     # 3. Build output header: original site columns + 2 columns per TYPE_s
-    out_fieldnames = list(site_fieldnames)
+    renamed = {f"{n}_s": f"{n}_ss" for n in multi}
+    out_fieldnames = [renamed.get(n, n) for n in site_fieldnames]
     for t in type_order:
         out_fieldnames.append(f"{t}_FILENAME_ss")
         out_fieldnames.append(f"{t}_THUMBNAILS_ss")

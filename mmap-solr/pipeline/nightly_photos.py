@@ -506,7 +506,7 @@ def save_json(path, data):
     os.replace(partial, path)
 
 
-def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=200, log=print):
+def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=1000, log=print):
     """One night's work. Returns the number of copies that failed."""
     stamp = f"{datetime.now():%Y-%m-%d_%H%M%S}"
     user_dir, originals_dir = photo_dir / "user_photos", photo_dir / "originals"
@@ -587,7 +587,7 @@ def main():
     parser.add_argument("--box", default="box:MMAP-Laos/SitePhotos", help="rclone path of SitePhotos")
     parser.add_argument("--out", type=Path, default=Path("reports"))
     parser.add_argument("--dry-run", action="store_true", help="report only")
-    parser.add_argument("--max-changes", type=int, default=200,
+    parser.add_argument("--max-changes", type=int, default=1000,
                         help="stop rather than remove or set aside more than this")
     args = parser.parse_args()
     conn_string = os.environ.get("CONNECT_STRING")
