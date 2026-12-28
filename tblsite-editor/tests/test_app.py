@@ -440,3 +440,10 @@ def test_repeated_name_or_short_id_is_declined(client):
         assert f"Record {first['n']}" in client.post("/site/new", data=new).get_data(as_text=True)
     finally:
         query('DROP INDEX "tblSite_name_unique", "tblSite_short_unique"')
+
+
+def test_village_names_match_across_spellings():
+    from db import village_key
+    assert village_key("Ban Houay Hoy") == village_key("huay hoy") == village_key("B. Huai-Hoy".replace("-", " "))
+    assert village_key("Ban Hat Sao") != village_key("Ban Hat Soua")
+    assert village_key(None) == ""

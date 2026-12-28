@@ -28,7 +28,8 @@ message naming that site.
 
 ## Stories
 
-A site with a village interview has a "story" link in the list. It opens the Lao
+A site has a "story" link in the list if a village interview is linked to it, or was held in
+the site's village (`Vill_Name` matches the story's English village name). It opens the Lao
 and English text side by side,
 with the interview date, notes and the people interviewing and interviewed. A person
 is stored once, so a change to them shows in every story they are in. Interviewers

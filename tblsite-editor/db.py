@@ -5,6 +5,7 @@ each sign-in keeps one connection open, and reading does without BEGIN and COMMI
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -197,14 +198,34 @@ def list_sites(cur, info, q="", district="", status=""):
     return cur.fetchall()
 
 
+# the usual ways one Lao word is spelled in English
+SPELLINGS = {"houay": "huay", "huai": "huay", "had": "hat", "lad": "lat", "meung": "muang", "mueng": "muang"}
+
+
+def village_key(name):
+    """For matching village names: "Ban Houay Hoy" and "Huay Hoy" are one village."""
+    words = re.sub(r"^\s*(ban\s+|b\.)", "", (name or "").lower()).split()
+    return re.sub(r"[^a-z0-9]", "", "".join(SPELLINGS.get(w, w) for w in words))
+
+
 def story_links(cur, info):
-    """{site Record_No: [Story_ID, ...]}"""
+    """{site Record_No: [Story_ID, ...]}: linked sites, and every site in a story's village."""
     if not info["stories"]:
         return {}
-    cur.execute('SELECT "Site_Record_No" AS site, "Story_ID" AS story FROM "tblStorySites" ORDER BY 1, 2')
+    cur.execute('SELECT "Site_Record_No" AS site, "Story_ID" AS story FROM "tblStorySites"')
+    pairs = {(row["site"], row["story"]) for row in cur.fetchall()}
+    if "Vill_Name" in info["columns"]:
+        cur.execute('SELECT "Story_ID" AS story, "Village_Name_En" AS village FROM "tblStories"')
+        told = {}
+        for row in cur.fetchall():
+            if village_key(row["village"]):
+                told.setdefault(village_key(row["village"]), []).append(row["story"])
+        cur.execute(sql.SQL('SELECT {} AS site, "Vill_Name" AS village FROM "tblSite"').format(sql.Identifier(KEY)))
+        pairs.update((row["site"], story) for row in cur.fetchall()
+                     for story in told.get(village_key(row["village"]), []))
     links = {}
-    for row in cur.fetchall():
-        links.setdefault(row["site"], []).append(row["story"])
+    for site, story in sorted(pairs):
+        links.setdefault(site, []).append(story)
     return links
 
 
