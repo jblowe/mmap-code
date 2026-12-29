@@ -45,18 +45,19 @@ LONG_LIST = 200
 # the workarounds in reload_sites_core.sh that make folder names fit: what the
 # folder path looks like, and what the pipeline does with it. Keep in step.
 WORKAROUNDS = [
+    # commented out: old folder names, renamed in Box 2026-12-29
     (r"^extra_maps/", "extra_maps/", "images skipped"),
     (r"^missing_site_name/", "missing_site_name/", "next folder down taken as the site; no date"),
-    (r"Articts", "Articts", "read as Artifacts"),
+    # (r"Articts", "Articts", "read as Artifacts"),
     (r"/\d+\. ", "numbered folder, e.g. '1. General view'", "number removed"),
     (r"General V", "General View", "read as General view"),
-    (r"(?i)Studio Artifacts shot", "Studio Artifacts shot", "read as Studio artifact shot"),
-    (r"(?i)Studio Individual +Shot Art", "Studio Individual Shot Art", "read as Studio artifact shot"),
-    (r"(?i)Studio Bag Shot Art", "Studio Bag Shot Art, ... Artifact", "read as Studio bag shot"),
-    (r"(?i)Studio Bag shot(?! Art)", "Studio Bag shot",
-     "read as Studio bag shot"),
-    (r"(?i)Artifacts/(Studio (Artifacts shot|Individual +Shot Art|Bag shot)|In situ Artifact)",
-     "studio or in situ folder inside Artifacts/", "the Artifacts/ level is dropped"),
+    # (r"(?i)Studio Artifacts shot", "Studio Artifacts shot", "read as Studio artifact shot"),
+    # (r"(?i)Studio Individual +Shot Art", "Studio Individual Shot Art", "read as Studio artifact shot"),
+    # (r"(?i)Studio Bag Shot Art", "Studio Bag Shot Art, ... Artifact", "read as Studio bag shot"),
+    # (r"(?i)Studio Bag shot(?! Art)", "Studio Bag shot",
+    #  "read as Studio bag shot"),
+    # (r"(?i)Artifacts/(Studio (Artifacts shot|Individual +Shot Art|Bag shot)|In situ Artifact)",
+    #  "studio or in situ folder inside Artifacts/", "the Artifacts/ level is dropped"),
     (r"(?i)In situ Artifacts?|Artifacts in situ|Artifacts {2,}on site",
      "other wordings of Artifacts on site", "read as Artifacts on site"),
 ]

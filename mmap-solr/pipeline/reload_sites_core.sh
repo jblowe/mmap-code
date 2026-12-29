@@ -24,7 +24,8 @@ next if /Old-/i;
 chomp ;
 s#^.*?/derivatives/##;
 $path = $_;
-s/Articts/Artifacts/;
+# Old folder names, renamed in Box 2026-12-29; kept in case we need them again
+# s/Articts/Artifacts/;
 s/General [Vv]/General_v/;
 s/Action-process/Action_process/i;
 s#missing_site_name/#missing_site_name #;
@@ -32,11 +33,15 @@ s#/#\t#g;
 # only do this once per line to insert a tab between data and site name
 s/ /\t/;
 s/\t\d+\. /\t/;
-s#(Artifacts\t)?Studio Artifacts shot#Studio_artifact_shot#i;
-s#(Artifacts\t)?Studio Individual +Shot Art#Studio_artifact_shot#i;
-s#(Artifacts\t)?Studio Bag Shot Artifact#Studio_bag_shot#i;
-s#(Artifacts\t)?Studio Bag Shot Art#Studio_bag_shot#i;
-s#(Artifacts\t)?Studio Bag shot#Studio_bag_shot#i;
+# the types with spaces in their names need underscores
+s#Studio artifact shot#Studio_artifact_shot#i;
+s#Studio bag shot#Studio_bag_shot#i;
+# old names, renamed in Box 2026-12-29
+# s#(Artifacts\t)?Studio Artifacts shot#Studio_artifact_shot#i;
+# s#(Artifacts\t)?Studio Individual +Shot Art#Studio_artifact_shot#i;
+# s#(Artifacts\t)?Studio Bag Shot Artifact#Studio_bag_shot#i;
+# s#(Artifacts\t)?Studio Bag Shot Art#Studio_bag_shot#i;
+# s#(Artifacts\t)?Studio Bag shot#Studio_bag_shot#i;
 s#(Artifacts\t)?In situ Artifacts?#Artifacts_on_site#i;
 s#Artifacts +on site#Artifacts_on_site#i;
 s#Artifacts in situ#Artifacts_on_site#i;
