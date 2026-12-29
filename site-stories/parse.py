@@ -7,10 +7,12 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-# The first four are the 2025 form; village stories from December 2026 have
-# history_settlement followed by the last three.
-SECTIONS = ("history_settlement", "history_modifications", "chance_finds", "observations",
-            "archaeological_sites", "surveyed_sites", "archaeological_evidence")
+# The sections that are stored.
+SECTIONS = ("history_settlement", "archaeological_sites", "surveyed_sites", "archaeological_evidence")
+# Sections of the 2025 form that are no longer stored. A document with text under one of
+# them is refused, so that the text gets moved; the bare heading is fine.
+REMOVED = {"history_modifications": "Modifications over time", "chance_finds": "Chance finds",
+           "observations": "Observations"}
 
 QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'",
                         "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"'})
@@ -185,8 +187,21 @@ def split_names(s, lang):
     return [n.strip(" .") for n in re.split(seps, s) if n.strip(" .")]
 
 
+def _has_words(text):
+    """More than dots and dashes."""
+    return bool(text and re.search(r"[^\W_]", text))
+
+
+def removed_sections(parsed):
+    """[(language, section name)] for every removed section the document has text under."""
+    return [(language, label) for lang, language in (("lo", "Lao"), ("en", "English"))
+            for name, label in REMOVED.items()
+            if _has_words(((parsed[lang] or {}).get("removed") or {}).get(name))]
+
+
 def _numbered(sections, lang):
     out = {k: _text(sections.get(k, [])) for k in SECTIONS}
+    out["removed"] = {k: _text(sections.get(k, [])) for k in REMOVED}
     out["informants"] = [parse_informant(ln, lang) for ln in sections.get("informants", [])
                          if re.search(r"\d", ln)
                          or re.match(HONORIFICS[lang], re.sub(r"^\d\s*[.)]\s*", "", ln))]
@@ -213,7 +228,7 @@ def _narrative(lines, lang):
         i += 1
     out["informants"] = informants
     out["title"] = lines[i] if i < len(lines) else None
-    out["observations"] = _text(lines[i + 1:])
+    out["removed"] = {"observations": _text(lines[i + 1:])}   # a folktale has no other place
     out["preamble"] = lines[:idx]
     return out
 

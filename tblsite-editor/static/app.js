@@ -49,6 +49,14 @@
                    "A person in no other story is deleted for good.")) e.preventDefault();
     });
   });
+  // the Lao name box shows the name of whichever village is picked
+  var village = form.querySelector('select[name="Village_ID"]');
+  var lao = form.querySelector('input[name="Village_Lo"]');
+  if (village && lao) village.addEventListener("change", function () {
+    lao.value = village.options[village.selectedIndex].dataset.lo || "";
+    dirty = true;
+  });
+
   form.addEventListener("input", function (e) {
     if (e.target.tagName === "SELECT") return;
     dirty = true;

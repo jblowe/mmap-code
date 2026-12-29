@@ -23,8 +23,11 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
 
 - Reads every `.docx` that holds an interview. Where two files have the same name apart from
   "bilingle", "_jw" or "_edit", the newest is used.
-- Reads two forms of document: the 2025 site stories (four sections) and the village stories of
-  December 2026 (settlement history, archaeological sites, sites surveyed, evidence).
+- Reads two forms of document: the 2025 site stories and the village stories of December 2026.
+  Stored are: settlement history, archaeological sites, sites surveyed and evidence.
+- **Refuses a document with text under "modifications", "chance finds" or "observations"**, in
+  either language: those are no longer stored. Move the text in the document and run again.
+  The bare headings are fine. The other documents of the run are still loaded.
 - **Adds only new stories** to `tblStories`, `tblParticipants`, and
   `tblStoryParticipants`, in one transaction. A story belongs to a village (`Village_ID`);
   the sites of that village show it. A document whose story is already in the database

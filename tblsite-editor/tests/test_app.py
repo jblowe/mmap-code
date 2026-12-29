@@ -269,12 +269,12 @@ def test_story_link_edit_and_conflict(client):
     first, second = story_post(client, n), story_post(client, n)
     try:
         first["Title_Lo"] = "ທົດສອບ <b>"
-        first["Observations_En"] = "one\r\ntwo"
+        first["Surveyed_Sites_En"] = "one\r\ntwo"
         first["Translation_Note"] = "Checked by a reader."
         assert client.post(f"/story/{n}", data=first).status_code == 302
         after = story_row(n)
-        assert (after["Title_Lo"], after["Observations_En"]) == ("ທົດສອບ <b>", "one\ntwo")
-        assert {k for k in after if after[k] != before[k]} == {"Title_Lo", "Observations_En", "Translation_Note"}
+        assert (after["Title_Lo"], after["Surveyed_Sites_En"]) == ("ທົດສອບ <b>", "one\ntwo")
+        assert {k for k in after if after[k] != before[k]} == {"Title_Lo", "Surveyed_Sites_En", "Translation_Note"}
 
         second["Title_En"] = "mine"
         reply = client.post(f"/story/{n}", data=second).get_data(as_text=True)
@@ -293,8 +293,8 @@ def test_story_link_edit_and_conflict(client):
         del data["Reviewed"]
         assert client.post(f"/story/{n}", data=data).status_code == 302 and story_row(n)["Reviewed"] is False
     finally:
-        query('UPDATE "tblStories" SET "Title_Lo" = %s, "Title_En" = %s, "Observations_En" = %s, "Reviewed" = false, "Translation_Note" = %s '
-              'WHERE "Story_ID" = %s', before["Title_Lo"], before["Title_En"], before["Observations_En"], before["Translation_Note"], n)
+        query('UPDATE "tblStories" SET "Title_Lo" = %s, "Title_En" = %s, "Surveyed_Sites_En" = %s, "Reviewed" = false, "Translation_Note" = %s '
+              'WHERE "Story_ID" = %s', before["Title_Lo"], before["Title_En"], before["Surveyed_Sites_En"], before["Translation_Note"], n)
     assert client.get("/story/999999").status_code == 404
 
 
@@ -476,6 +476,14 @@ def test_story_village_and_links(client):
         assert story_row(n).get("Village_Name_En", name) == name
         listed = client.get("/").get_data(as_text=True)
         assert f'href="/story/{n}">story</a>' in listed.split(f'data-record="{site}"')[1].split("</tr>")[0]
+        if 'name="Village_Lo"' in client.get(f"/story/{n}").get_data(as_text=True):
+            lao = 'SELECT "Village_Name_Lo" AS v FROM "tblVillage" WHERE "Location_ID" = %s'
+            own = query(lao, before["Village_ID"])[0]["v"]
+            data = story_post(client, n)          # move back and correct the Lao name in one save
+            data["Village_ID"], data["Village_Lo"] = str(before["Village_ID"]), "ທົດສອບ"
+            assert client.post(f"/story/{n}", data=data).status_code == 302
+            assert query(lao, before["Village_ID"])[0]["v"] == "ທົດສອບ"
+            query('UPDATE "tblVillage" SET "Village_Name_Lo" = %s WHERE "Location_ID" = %s', own, before["Village_ID"])
         data = story_post(client, n)
         data["Village_ID"] = ""
         assert "Choose a village" in client.post(f"/story/{n}", data=data).get_data(as_text=True)

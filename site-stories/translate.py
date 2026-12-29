@@ -18,10 +18,8 @@ GLOSSARY = HERE / "glossary.toml"
 MODEL = "claude-opus-5-6"
 
 # story field -> key in the translation file
-TRANSLATED = {"history_settlement": "history", "history_modifications": "modifications",
-              "chance_finds": "chance_finds", "observations": "observations",
-              "archaeological_sites": "sites", "surveyed_sites": "surveyed",
-              "archaeological_evidence": "evidence"}
+TRANSLATED = {"history_settlement": "history", "archaeological_sites": "sites",
+              "surveyed_sites": "surveyed", "archaeological_evidence": "evidence"}
 PERSON = ("honorific", "name", "occupation", "ethnicity")
 
 SYSTEM = """You translate Lao field notes from an archaeological survey in Luang Prabang \

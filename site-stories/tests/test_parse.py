@@ -9,7 +9,7 @@ import parse  # noqa: E402
 from database import find_person  # noqa: E402
 import tomllib  # noqa: E402
 import translate  # noqa: E402
-from import_stories import find_village, story_key  # noqa: E402
+from import_stories import find_village, refuse, story_key  # noqa: E402
 
 
 class ParseTests(unittest.TestCase):
@@ -50,9 +50,24 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(find_village("ບ້ານຂຂ", parsed, cfg, {}))
 
     def test_only_missing_english_is_wanted(self):
-        parsed = {"lo": {"history_settlement": "a", "chance_finds": "b", "title": "t"},
+        parsed = {"lo": {"history_settlement": "a", "surveyed_sites": "b", "title": "t"},
                   "en": {"history_settlement": "done"}}
-        self.assertEqual(translate.sources(parsed), {"chance_finds": "b"})
+        self.assertEqual(translate.sources(parsed), {"surveyed": "b"})
+
+    def test_text_in_a_removed_section_refuses_the_document(self):
+        def parsed(lo, en):
+            return {"lo": parse._numbered(parse.split_sections(lo, "lo")[1], "lo"),
+                    "en": parse._numbered(parse.split_sections(en, "en")[1], "en")}
+        heading = "4. ການຄົ້ນພົບວັດຖຸບູຮານຂອງເຈົ້າຂອງພື້ນທີ່ ລວມທັງພາບຖ່າຍ."
+        observed = "5. Observations of owners (such as finds, including name of village)."
+        empty = parsed([heading, "- ."], [observed])
+        self.assertEqual(parse.removed_sections(empty), [])
+        full = parsed([heading, "ຂໍ້ຄວາມ"], [observed + " A hill."])
+        self.assertEqual(parse.removed_sections(full),
+                         [("Lao", "Chance finds"), ("English", "Observations")])
+        found = {"a": (Path("a.docx"), empty), "b": (Path("b.docx"), full)}
+        self.assertEqual(len(refuse(found)), 1)
+        self.assertEqual(list(found), ["a"])
 
     def test_adding_fields_keeps_what_is_there(self):
         text = '# note\n["x"]\nhistory = "mine"\nchecked = true\n\n["y"]\nchecked = true\n'

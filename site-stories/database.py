@@ -13,9 +13,6 @@ CREATE TABLE IF NOT EXISTS "tblStories" (
   "Title_En"         text, "Title_Lo"        text,
   "Interview_Date"   date,
   "History_Settlement_En"    text, "History_Settlement_Lo"    text,
-  "History_Modifications_En" text, "History_Modifications_Lo" text,
-  "Chance_Finds_En"          text, "Chance_Finds_Lo"          text,
-  "Observations_En"          text, "Observations_Lo"          text,
   "Editor_Notes"     text,
   "Source_File"      text UNIQUE
 );

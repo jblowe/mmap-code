@@ -20,7 +20,7 @@
   <label>Village
     <select name="Village_ID">
       <option value=""></option>
-      {% for v in villages %}<option value="{{ v.id }}" {% if v.id|string == values.Village_ID %}selected{% endif %}>{{ v.label }}</option>{% endfor %}
+      {% for v in villages %}<option value="{{ v.id }}" data-lo="{{ v.lo or '' }}" {% if v.id|string == values.Village_ID %}selected{% endif %}>{{ v.label }}</option>{% endfor %}
     </select></label>
   {% endif %}
   {% if "Village_Lo" in values %}

@@ -21,8 +21,6 @@ STORIES = sql.Identifier("tblStories")
 # tblStories columns that come in pairs: <name>_Lo and <name>_En
 STORY_PARTS = [("Village_Name", "Village"), ("Title", "Title"),
                ("History_Settlement", "History of settlement"),
-               ("History_Modifications", "Modifications over time"),
-               ("Chance_Finds", "Chance finds"), ("Observations", "Observations"),
                ("Archaeological_Sites", "Archaeological sites reported"),
                ("Surveyed_Sites", "Sites surveyed"),
                ("Archaeological_Evidence", "Archaeological evidence")]
@@ -200,7 +198,7 @@ def villages(cur):
                 'FROM "tblVillage" ORDER BY lower("Village_Name"), "Province", "District", "Location_ID"')
     found = cur.fetchall()
     for v in found:
-        place = ", ".join(x for x in (v["district"], v["province"]) if x) or v["country"]
+        place = v["district"] or v["province"] or v["country"]
         v["label"] = f"{v['name']} ({place or v['id']})"
     return found
 

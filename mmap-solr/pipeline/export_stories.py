@@ -12,8 +12,8 @@ import sys
 
 from csv_to_postgres import _import_psycopg
 
-SECTIONS = ("History_Settlement", "History_Modifications", "Chance_Finds", "Observations",
-            "Archaeological_Sites", "Surveyed_Sites", "Archaeological_Evidence")
+SECTIONS = ("History_Settlement", "Archaeological_Sites", "Surveyed_Sites",
+            "Archaeological_Evidence")
 
 
 def rows(cur, query):

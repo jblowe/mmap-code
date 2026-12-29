@@ -12,7 +12,7 @@ import psycopg2
 
 import database
 import translate
-from parse import SECTIONS, norm, parse_story
+from parse import SECTIONS, norm, parse_story, removed_sections
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +41,18 @@ def collect(source, warnings):
     for path in source.glob("~$*.docx"):
         warnings.append(f"{path.name}: a document is open in Word; unsaved changes are not imported")
     return dict(sorted(chosen.items())), sorted(skipped)
+
+
+def refuse(found):
+    """Take out of `found` the documents with text in a removed section; say why, for each."""
+    refused = []
+    for key, (path, parsed) in list(found.items()):
+        where = removed_sections(parsed)
+        if where:
+            del found[key]
+            refused.append(f"{path.name}: text under " + "; ".join(f"{label} ({language})"
+                           for language, label in where) + ". Move it in the document, then import again.")
+    return refused
 
 
 def find_village(key, parsed, cfg, override):
@@ -271,9 +283,11 @@ def main():
     for key in [k for k in found if k in loaded]:
         path, _ = found.pop(key)
         skipped.append(f"{path.name} (already loaded as story {loaded[key]}; left as it is)")
+    refused = refuse(found)          # before translating, which costs money
     if not found:
         conn.close()
-        sys.exit("Nothing new to load; database left unchanged.\n  " + "\n  ".join(skipped))
+        sys.exit("\n".join(["Nothing to load; database left unchanged."]
+                           + [f"REFUSED {r}" for r in refused] + [f"  {s}" for s in skipped]))
     if args.no_translate:
         translations = (tomllib.loads(args.translations.read_text(encoding="utf-8"))
                         if args.translations.exists() else {})
@@ -301,7 +315,7 @@ def main():
 
     write_json(args.output, stories)
     report = args.output / f"Site stories - Lao-English differences {date.today()}.docx"
-    write_report(report, stories, added, skipped, warnings)
+    write_report(report, stories, added, skipped, [f"REFUSED {r}" for r in refused] + warnings)
 
     print(f"{'DRY RUN (rolled back): ' if args.dry_run else ''}{len(stories)} new stories, "
           f"{len(people)} participants in them")
@@ -314,6 +328,10 @@ def main():
     for w in warnings:
         print("WARNING", w)
     print("Output:", args.output)
+    for r in refused:
+        print("REFUSED", r)
+    if refused:
+        sys.exit(f"{len(refused)} document(s) refused and not loaded.")
 
 
 if __name__ == "__main__":

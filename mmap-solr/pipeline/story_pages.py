@@ -7,9 +7,6 @@ LABELS = {
     "Lo": {
         "informants": "ຜູ້ໃຫ້ຂໍ້ມູນ",
         "History_Settlement": "ຄວາມເປັນມາຂອງການຕັ້ງຖິ່ນຖານ, ຄວາມເປັນເຈົ້າຂອງພື້ນທີ່, ການນໍາໃຊ້ພື້ນທີ່ ແລະ ຂອບເຂດອ້ອມຮອບ",
-        "History_Modifications": "ການປ່ຽນແປງຂອງພື້ນທີ່ (ເປັນຕົ້ນແມ່ນ ການກໍ່ສ້າງ, ການເຮັດສວນຜັກ, ການຂຸດໜອງປາ, ຂຸດນໍ້າສ້າງ, ການຖົມດິນ, ການຂຸດຄອງນໍ້າ ແລະ ອື່ນໆ)",
-        "Chance_Finds": "ການຄົ້ນພົບວັດຖຸບູຮານຂອງເຈົ້າຂອງພື້ນທີ່ທີ່ເປັນແຫຼ່ງບູຮານວິທະຍາ ລວມທັງພາບຖ່າຍ",
-        "Observations": "ເຈົ້າຂອງພື້ນທີ່ ແລະ ຜູ້ຢູ່ອາໄສໃກ້ຄຽງ ເຄີຍໄດ້ເຫັນກິດຈະກໍາຕ່າງໆທີ່ເກີດຂຶ້ນພາຍໃນພື້ນທີ່ ຫຼື ພື້ນທີ່ໃກ້ຄຽງ",
         "Archaeological_Sites": "ແຫຼ່ງບູຮານວິທະຍາ",
         "Surveyed_Sites": "ແຫຼ່ງບູຮານວິທະຍາທີ່ໄດ້ທໍາການສໍາຫຼວດ",
         "Archaeological_Evidence": "ຫຼັກຖານທາງບູຮານວິທະຍາ",
@@ -20,9 +17,6 @@ LABELS = {
     "En": {
         "informants": "Names, ages, occupations of informants",
         "History_Settlement": "History of settlement, ownership, and uses of site and surrounding area",
-        "History_Modifications": "History of modifications (building, gardening, digging pond building etc.) of site",
-        "Chance_Finds": "Chance finds by owners/residents of the site, including photographs",
-        "Observations": "Observations of owners and nearby residents of activities on and near the site",
         "Archaeological_Sites": "Archaeological sites",
         "Surveyed_Sites": "Archaeological sites surveyed",
         "Archaeological_Evidence": "Archaeological evidence",
@@ -31,10 +25,7 @@ LABELS = {
         "age": "Age: {}", "occupation": "Occupation: {}", "ethnicity": "Ethnicity: {}",
     },
 }
-# The two forms of story document; a story is shown with the fields of its own.
-SECTIONS = ("History_Settlement", "History_Modifications", "Chance_Finds", "Observations")
-VILLAGE_SECTIONS = ("History_Settlement", "Archaeological_Sites", "Surveyed_Sites",
-                    "Archaeological_Evidence")
+SECTIONS = ("History_Settlement", "Archaeological_Sites", "Surveyed_Sites", "Archaeological_Evidence")
 
 LO_MONTHS = ["ມັງກອນ", "ກຸມພາ", "ມີນາ", "ເມສາ", "ພຶດສະພາ", "ມິຖຸນາ",
              "ກໍລະກົດ", "ສິງຫາ", "ກັນຍາ", "ຕຸລາ", "ພະຈິກ", "ທັນວາ"]
@@ -72,9 +63,7 @@ def informant_line(person, lang):
 def render_language(story, lang):
     labels = LABELS[lang]
     values = [("informants", "\n".join(informant_line(p, lang) for p in story["informants"]))]
-    village = any(story.get(f"{name}_{x}") for name in VILLAGE_SECTIONS[1:] for x in ("En", "Lo"))
-    values += [(name, story.get(f"{name}_{lang}"))
-               for name in (VILLAGE_SECTIONS if village else SECTIONS)]
+    values += [(name, story.get(f"{name}_{lang}")) for name in SECTIONS]
     values += [
         ("interviewers", ", ".join(p.get(f"Name_{lang}") or p.get("Name_En") or ""
                                    for p in story["interviewers"])),

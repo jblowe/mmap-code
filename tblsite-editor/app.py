@@ -508,6 +508,11 @@ def create_app(servers=None):
                 for column, name in (("Village_Name_En", chosen["name"]), ("Village_Name_Lo", chosen["lo"])):
                     if column in record:
                         story_changes[column] = name
+                # the box was filled from the village list: anything else in it was typed, so keep it
+                if "Village_Lo" in mine and chosen and (typed or "") != (chosen["lo"] or ""):
+                    village_lo = (chosen["id"], typed)
+                    if "Village_Name_Lo" in record:
+                        story_changes["Village_Name_Lo"] = typed
         if not errors:
             try:
                 with db.transaction(creds) as cur:
