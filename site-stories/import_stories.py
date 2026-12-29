@@ -289,7 +289,6 @@ def main():
             database.resolve_villages(cur, list(used.values()), cfg["province"], first_date, warnings)
             for s in stories:
                 s["village"]["id"] = s["village_cfg"]["id"] if s["village_cfg"] else None
-                s["site_ids"] = database.match_sites(cur, s["site_names"], warnings, s["key"])
             database.add_stories(cur, stories, people)
             added = database.added_villages(cur)
         new = [v for v in used.values() if v.get("new")]

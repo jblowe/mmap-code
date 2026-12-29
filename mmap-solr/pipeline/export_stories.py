@@ -3,8 +3,9 @@
 
 Usage: export_stories.py CONNECT_STRING > mmap-stories.json
 
-The story tables are loaded by ../../site-stories. A database without them
-gives an empty result, so the catalog is then built without story links.
+A site gets every story of its village ("Village_ID"). The story tables are
+loaded by ../../site-stories. A database without them gives an empty result, so
+the catalog is then built without story links.
 """
 import json
 import sys
@@ -23,7 +24,7 @@ def rows(cur, query):
 
 def export(cur):
     """Return {site Record_No: [story, ...]}, oldest interview first."""
-    cur.execute("""SELECT to_regclass('public."tblStorySites"')""")
+    cur.execute("""SELECT to_regclass('public."tblStories"')""")
     if cur.fetchone()[0] is None:
         print("no story tables in this database: no story links", file=sys.stderr)
         return {}
@@ -47,10 +48,10 @@ def export(cur):
         stories[s["Story_ID"]] = story
 
     by_site = {}
-    for link in rows(cur, 'SELECT x."Site_Record_No", x."Story_ID" FROM "tblStorySites" x'
-                          ' JOIN "tblStories" s USING ("Story_ID")'
-                          ' ORDER BY s."Interview_Date", x."Story_ID"'):
-        by_site.setdefault(str(link["Site_Record_No"]), []).append(stories[link["Story_ID"]])
+    for link in rows(cur, 'SELECT t."Record_No", s."Story_ID" FROM "tblSite" t'
+                          ' JOIN "tblStories" s USING ("Village_ID")'
+                          ' ORDER BY s."Interview_Date", s."Story_ID"'):
+        by_site.setdefault(str(link["Record_No"]), []).append(stories[link["Story_ID"]])
     return by_site
 
 

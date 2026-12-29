@@ -297,23 +297,12 @@ def check_references(sites, references):
 def check_villages(sites, villages):
     s = Section(2, "Village names")
     known = sorted({v for _, v in villages if not blank(v)})
-    used = defaultdict(list)
-    for r in sites:
-        if not blank(r["village"]):
-            used[r["village"]].append(r)
-    def some(rows):
-        more = f" +{len(rows) - 2} more" if len(rows) > 2 else ""
-        return ", ".join(str(r["name"]) for r in rows[:2]) + more
-
-    missing = [[v, some(used[v]), closest(v, known)]
-               for v in sorted(used) if v not in set(known)]
+    used = {r["village"] for r in sites if not blank(r["village"])}
     unused = [v for v in known if v not in used]
     no_village = [str(r["name"]) for r in sites if blank(r["village"])]
-    s.count("Vill_Name values not in tblVillage", len(missing))
     s.count("Villages in tblVillage with no site", len(unused))
-    s.count("Sites with no Vill_Name", len(no_village))
-    s.table("In tblSite.Vill_Name but not in tblVillage", ["Vill_Name", "Sites", "Perhaps"], missing)
-    s.names("Sites with no Vill_Name", no_village)
+    s.count("Sites with no village", len(no_village))
+    s.names("Sites with no village", no_village)
     s.names("In tblVillage but used by no site", unused)
     return s
 

@@ -25,14 +25,15 @@ live database with `--dsn` (keep the password in `~/.pgpass`).
   "bilingle", "_jw" or "_edit", the newest is used.
 - Reads two forms of document: the 2025 site stories (four sections) and the village stories of
   December 2026 (settlement history, archaeological sites, sites surveyed, evidence).
-- **Adds only new stories** to `tblStories`, `tblParticipants`, `tblStoryParticipants` and
-  `tblStorySites`, in one transaction. A document whose story is already in the database
+- **Adds only new stories** to `tblStories`, `tblParticipants`, and
+  `tblStoryParticipants`, in one transaction. A story belongs to a village (`Village_ID`);
+  the sites of that village show it. A document whose story is already in the database
   (same name, apart from "bilingle", "_jw" or "_edit") is skipped, so corrections made in
   `../tblsite-editor` are kept. To correct a loaded story, use the editor.
 - A person already in the database is reused; only their empty fields are filled.
 - After loading, move the documents to "Site Stories already loaded" yourself.
-- Adds villages listed in `stories.toml` that are missing from `tblVillage` (never removes or
-  updates one). Added rows have a `Comments` value starting "Added by site-stories import".
+- Adds villages listed in `stories.toml` that are missing from `tblVillage` (never removes one;
+  it only fills in a missing Lao name). Added rows have a `Comments` value starting "Added by site-stories import".
 - Writes, in `output/` (gitignored): one JSON file per new story, and
   `Site stories - Lao-English differences <date>.docx` covering the stories of that run.
 

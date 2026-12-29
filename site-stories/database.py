@@ -10,7 +10,6 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS "tblStories" (
   "Story_ID"         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   "Village_ID"       integer,
-  "Village_Name_En"  text, "Village_Name_Lo" text,
   "Title_En"         text, "Title_Lo"        text,
   "Interview_Date"   date,
   "History_Settlement_En"    text, "History_Settlement_Lo"    text,
@@ -44,11 +43,6 @@ CREATE TABLE IF NOT EXISTS "tblStoryParticipants" (
   "Seq"            integer,
   PRIMARY KEY ("Story_ID", "Participant_ID", "Role")
 );
-CREATE TABLE IF NOT EXISTS "tblStorySites" (
-  "Story_ID"       integer REFERENCES "tblStories" ON DELETE CASCADE,
-  "Site_Record_No" integer REFERENCES "tblSite" ("Record_No") ON DELETE CASCADE,
-  PRIMARY KEY ("Story_ID", "Site_Record_No")
-);
 """
 
 
@@ -70,8 +64,11 @@ def resolve_villages(cur, villages, province, first_date, warnings):
         if len(hits) > 1:
             warnings.append(f"{v['name']}: several tblVillage rows match "
                             f"(Location_ID {', '.join(str(r[0]) for r in hits)}); used the first")
+        lao = "ບ້ານ" + v["lo"][0] if v.get("lo") else None
         if hits:
             v["id"] = hits[0][0]
+            cur.execute('UPDATE "tblVillage" SET "Village_Name_Lo" = %s WHERE "Location_ID" = %s'
+                        ' AND coalesce("Village_Name_Lo", \'\') = \'\'', (lao, v["id"]))
             continue
         cur.execute('LOCK TABLE "tblVillage" IN SHARE ROW EXCLUSIVE MODE')
         cur.execute('SELECT coalesce(max("Location_ID"), 0) + 1 FROM "tblVillage"')
@@ -79,10 +76,10 @@ def resolve_villages(cur, villages, province, first_date, warnings):
         comment = f"{ADDED_MARK} on {date.today()}. {v.get('comments', '')}".strip()
         cur.execute(
             'INSERT INTO "tblVillage" ("Location_ID", "Village_Name", "Province", "Encounter_Date",'
-            ' "Ethnic_Group", "Households", "Population", "Comments")'
-            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+            ' "Ethnic_Group", "Households", "Population", "Comments", "Village_Name_Lo")'
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (v["id"], v["name"], province, first_date.get(v["name"]), v.get("ethnic_group"),
-             v.get("households"), v.get("population"), comment))
+             v.get("households"), v.get("population"), comment, lao))
         v["new"] = True
 
 
@@ -90,21 +87,6 @@ def added_villages(cur):
     cur.execute('SELECT "Location_ID", "Village_Name", "Comments" FROM "tblVillage"'
                 ' WHERE "Comments" LIKE %s ORDER BY "Location_ID"', (ADDED_MARK + "%",))
     return cur.fetchall()
-
-
-def match_sites(cur, names, warnings, story):
-    cur.execute('SELECT "Record_No", "Site_Name" FROM "tblSite"')
-    rows = cur.fetchall()
-    found = []
-    for name in names:
-        hits = [r[0] for r in rows if name_key(r[1]) == name_key(name)]
-        if not hits:
-            warnings.append(f"{story}: no tblSite row named '{name}'")
-        elif len(hits) > 1:
-            warnings.append(f"{story}: tblSite has {len(hits)} rows named like '{name}' "
-                            f"(Record_No {', '.join(map(str, hits))}); linked all")
-        found.extend(h for h in hits if h not in found)
-    return found
 
 
 def loaded_stories(cur):
@@ -178,7 +160,6 @@ def add_stories(cur, stories, people):
     for s in stories:
         row = {
             "Village_ID": s["village"]["id"],
-            "Village_Name_En": s["village"]["name_en"], "Village_Name_Lo": s["village"]["name_lo"],
             "Title_En": s["title"]["en"], "Title_Lo": s["title"]["lo"],
             "Interview_Date": s["interview_date"],
         }
@@ -194,5 +175,3 @@ def add_stories(cur, stories, people):
             for seq, k in enumerate(keys, 1):
                 cur.execute('INSERT INTO "tblStoryParticipants" ("Story_ID", "Participant_ID", "Role", "Seq")'
                             " VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", (sid, ids[k], role, seq))
-        for rec in s["site_ids"]:
-            _insert(cur, "tblStorySites", {"Story_ID": sid, "Site_Record_No": rec})

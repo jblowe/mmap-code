@@ -43,7 +43,7 @@ households = 78
 population = 521
 
 [[village]]
-name = "Ban Xieng Lek"
+name = "Ban Xienglek"
 lo = ["ຊຽງເຫຼັກ"]
 
 [[village]]
@@ -170,7 +170,8 @@ ethnic_group = "Khmu, Lao"
 households = 80
 
 [[village]]
-name = "Ban Huay Hoi"
+name = "Ban Huay Hoy"
+aliases = ["Ban Huay Hoi"]
 lo = ["ຫ້ວຍຫອຍ"]
 ethnic_group = "Lao, Khmu"
 households = 42

@@ -28,6 +28,12 @@ brackets, "Kiew Lom 2 [20261227094500]", and marked duplicate; a taken short ID
 gets a number, "TPKN-2". A record that adds nothing to a row of the same name is
 not added at all. The bracketed time is ignored when names are compared.
 
+A tablet sends a village's name; tblSite stores its "Village_ID". The name is
+looked up in tblVillage, allowing for capitals, spacing and a leading "Ban", and
+using the province and district where villages share a name. A name that matches
+no one village is reported: a new row then has no "Village_ID" (and keeps the
+name while tblSite has "Vill_Name"), and an existing row keeps its village.
+
 To reject a loaded row, leave it marked rather than deleting it, or it comes
 back on the next run.
 """
@@ -122,6 +128,24 @@ def siblings(a, b):
     """Names told apart on purpose: A and B, 1 and 2, Upper and Lower."""
     (base_a, q_a), (base_b, q_b) = split_qualifier(a), split_qualifier(b)
     return "".join(base_a) == "".join(base_b) and q_a != q_b
+
+
+def village_key(name):
+    """"Ban Xieng Lek", "xienglek" and "Ban Xienglek" are one village."""
+    return name_key(re.sub(r"^\s*ban\s+", "", name or "", flags=re.IGNORECASE))
+
+
+def find_village(record, villages):
+    """The one (Location_ID, name, district, province) the record names, or None."""
+    wanted = (record.get("Vill_Name") or "").strip()
+    hits = [v for v in villages if v[1] == wanted]
+    if not hits and village_key(wanted):
+        hits = [v for v in villages if village_key(v[1]) == village_key(wanted)]
+    for column, at in (("province", 3), ("district", 2)):
+        if len(hits) > 1 and record.get(column):
+            there = [v for v in hits if name_key(v[at]) == name_key(record[column])]
+            hits = there or hits
+    return hits[0] if len(hits) == 1 else None
 
 
 def coordinates(record):
@@ -342,6 +366,13 @@ def main():
     if "Load_Hash" not in names or "Load_Status" not in names:
         sys.exit("ERROR: run database/2026-12-23_add_tblSite_load_columns.sql first")
     seen = {r["Load_Hash"] for r in rows if r["Load_Hash"]}
+    cur.execute("SELECT data_type FROM information_schema.columns "
+                "WHERE table_name = 'tblSite' AND column_name = 'Village_ID'")
+    kind = cur.fetchone()
+    villages = None             # None: a database from before villages had IDs
+    if kind and kind[0] == "integer":
+        cur.execute('SELECT "Location_ID", "Village_Name", "District", "Province" FROM "tblVillage"')
+        villages = cur.fetchall()
 
     counts = Counter()
     for where, record in read_records(args.source, mapping):
@@ -351,6 +382,21 @@ def main():
             continue
         status, match, note = classify(record, rows)
         label = f"{where}: '{record.get('Site_Name') or ''}'"
+        # after the fingerprint, which stays that of what the tablet sent
+        if villages is not None:
+            typed = record.get("Vill_Name")
+            found = find_village(record, villages) if typed else None
+            if found:
+                record.update(Village_ID=found[0], Vill_Name=found[1])
+            elif typed:
+                counts["village not found"] += 1
+                kept = status == "same" and match.get("Village_ID")
+                print(f"village   {label}  '{typed}' matches no one village"
+                      + (f"; Record_No {match['Record_No']} keeps its village" if kept else ""))
+                if kept:
+                    record.pop("Vill_Name")
+            if "Vill_Name" not in names:
+                record.pop("Vill_Name", None)
         cur.execute("SAVEPOINT one_record")
         try:
             if status == "same":
@@ -361,6 +407,8 @@ def main():
                            and not (k in NEVER_CLEARED and not canonical(v))]
                 if incoming and (current is None or incoming > current):
                     changes = {k: record[k] for k in differs}
+                    if "Vill_Name" in changes and villages is not None:
+                        changes["Village_ID"] = record.get("Village_ID")
                     # never take a name or short ID that another row has
                     for column in ("Site_Name", "Site_Short"):
                         if column in changes and taken(column, changes[column], rows, but=match):

@@ -126,7 +126,9 @@ def read_sites(conn_string):
     conn = psycopg.connect(conn_string)
     cur = conn.cursor()
     cur.execute("SET TRANSACTION READ ONLY")
-    cur.execute('SELECT "Site_Name", "Site_Date", "Point_Y", "Point_X", "Photo", "Vill_Name" FROM "tblSite" '
+    cur.execute('SELECT "Site_Name", "Site_Date", "Point_Y", "Point_X", "Photo", '
+                '(SELECT v."Village_Name" FROM "tblVillage" v WHERE v."Location_ID" = s."Village_ID") '
+                'FROM "tblSite" s '
                 'WHERE coalesce("Load_Status", \'\') <> \'invalid\' ORDER BY "Record_No"')
     rows = cur.fetchall()
     conn.close()

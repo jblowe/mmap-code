@@ -2,7 +2,8 @@
 --   psql -v ON_ERROR_STOP=1 -d mmap -f pipeline/sites_for_report_view.sql
 -- Tablet records still marked known, duplicate or invalid are left out.
 -- Checkboxes are -1 when ticked. Values in a list are joined with '; '; the merge
--- step makes them multi-valued Solr fields. New columns may only be added at the end.
+-- step makes them multi-valued Solr fields.
+-- "Vill_Name" is the name, in tblVillage, of the site's "Village_ID". New columns may only be added at the end.
 CREATE OR REPLACE VIEW public.sites_for_report AS
  SELECT "Record_No",
     "Site_Num",
@@ -16,7 +17,7 @@ CREATE OR REPLACE VIEW public.sites_for_report AS
         WHEN "Acces" LIKE '{%}'::text THEN array_to_string("Acces"::text[], '; '::text)
         ELSE "Acces"
     END AS "Acces",
-    "Vill_Name",
+    (SELECT v."Village_Name" FROM "tblVillage" v WHERE v."Location_ID" = "tblSite"."Village_ID") AS "Vill_Name",
     "Village_ID",
     "NrPrimRv",
     "NrSecRv",
