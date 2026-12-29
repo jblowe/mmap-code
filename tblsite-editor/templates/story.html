@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Story: {{ record.Village_Name_En or record.Story_ID }}{% endblock %}
+{% set title = village.name or record.Village_Name_En %}
+{% block title %}Story: {{ title or record.Story_ID }}{% endblock %}
 {% block content %}
-<div class="title"><h1>{{ record.Village_Name_En or "Story " ~ record.Story_ID }}
+<div class="title"><h1>{{ village.name or record.Village_Name_En or "Story " ~ record.Story_ID }}
   <span class="muted">story {{ record.Story_ID }}</span></h1>
   <a class="button back push" href="{{ url_for('sites') }}">&larr; Back</a></div>
 {% if conflict %}<div class="flash warn">Changed by someone else (their text):
@@ -14,6 +15,18 @@
   <button class="enter" tabindex="-1" aria-hidden="true">Save</button>{# what the Enter key presses #}
   {% macro was(name) %}<input type="hidden" name="orig-{{ name }}" value="{{ originals[name] }}">{% endmacro %}
   <div class="meta">
+  {% if "Village_ID" in values %}
+  {{ was("Village_ID") }}
+  <label>Village
+    <select name="Village_ID">
+      <option value=""></option>
+      {% for v in villages %}<option value="{{ v.id }}" {% if v.id|string == values.Village_ID %}selected{% endif %}>{{ v.label }}</option>{% endfor %}
+    </select></label>
+  {% endif %}
+  {% if "Village_Lo" in values %}
+  {{ was("Village_Lo") }}
+  <label>Village name (Lao) <input name="Village_Lo" lang="lo" value="{{ values.Village_Lo }}" {{ no_fill }}></label>
+  {% endif %}
   {% if "Interview_Date" in values %}
   {{ was("Interview_Date") }}
   <label class="when">Interview date

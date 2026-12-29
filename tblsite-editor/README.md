@@ -43,8 +43,9 @@ page under *Releases* on GitHub. It does not deploy: see [DEPLOY.md](DEPLOY.md).
 
 ## Stories
 
-A site has a "story" link in the list if a village interview is linked to it, or was held in
-the site's village (`Vill_Name` matches the story's English village name). It opens the Lao
+A site's village is picked from `tblVillage` and stored as `Village_ID`; a story belongs to a
+village the same way. A site has a "story" link in the list if its village has a story; stories
+of villages with no site are listed after the sites. It opens the Lao
 and English text side by side,
 with the interview date, notes and the people interviewing and interviewed. A person
 is stored once, so a change to them shows in every story they are in. Interviewers
@@ -120,7 +121,7 @@ To block sign-in but keep the user: `ALTER ROLE "name" NOLOGIN;`
 
 ```sql
 REVOKE ALL ON "tblSite", "tblSite_history", "tblStories", "tblStorySites",
-  "tblStoryParticipants", "tblParticipants" FROM "name";
+  "tblStoryParticipants", "tblParticipants", "tblVillage" FROM "name";
 REVOKE USAGE ON SCHEMA public FROM "name";
 DROP ROLE "name";
 ```

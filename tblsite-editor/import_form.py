@@ -61,6 +61,8 @@ def main(folder):
     def field(name):
         if name not in columns:
             raise SystemExit(f"form field '{name}' is not in {MAPPING.name}")
+        if columns[name] == "Vill_Name":    # the tablet types a name; here the village is picked
+            return {"column": "Village_ID", "label": "Village", "kind": "village"}
         widget = widgets[name]
         kind = KINDS[widget.get("type")]
         item = {"column": columns[name], "label": LABELS.get(columns[name]) or labels.get(name) or name, "kind": kind}

@@ -153,9 +153,9 @@
      "columns": 3,
      "items": [
       {
-       "column": "Vill_Name",
-       "label": "Village name",
-       "kind": "text"
+       "column": "Village_ID",
+       "label": "Village",
+       "kind": "village"
       },
       {
        "column": "Ethnicity",

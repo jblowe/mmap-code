@@ -180,22 +180,38 @@ def create_app(servers=None):
             rows = db.list_sites(cur, g.info, **filters)
             districts = db.distinct(cur, g.info, "district")
             stories = db.story_links(cur, g.info)
+            alone = []
+            if not filters["district"] and not filters["status"]:
+                alone = db.stories_without_sites(cur, g.info, filters["q"])
         return render_template("sites.html", rows=rows, filters=filters, date_key=fields.date_key,
-                               districts=districts, stories=stories)
+                               districts=districts, stories=stories, alone=alone)
 
     def present():
-        return [f for f in all_fields if f["column"] in g.info["columns"]]
+        return [f for f in all_fields if f["column"] in g.info["columns"]
+                and (f["kind"] != "village" or g.info["villages"])]
+
+    def village_list():
+        if "village_list" not in g:
+            g.village_list = []
+            if g.info["villages"]:
+                with db.read(current_link()) as cur:
+                    g.village_list = db.villages(cur)
+        return g.village_list
 
     def show(record, values, originals, version, **extra):
         """The edit page. values are shown; originals are what a save compares with."""
         on_form = {f["column"] for f in all_fields}
-        others = [(k, v) for k, v in (record or {}).items() if k not in on_form]
+        others = [(k, v) for k, v in (record or {}).items() if k not in on_form
+                  and not (k == "Vill_Name" and g.info["villages"])]
+        # what a tablet wrote, when it matched no village
+        unplaced = record.get("Vill_Name") if record and not record.get("Village_ID") else None
         missing = sorted(on_form - set(g.info["columns"]))
         previous, following = g.get("around", (None, None))     # set by fetch()
         return render_template("site.html", form=form, record=record, values=values,
                                originals=originals, version=version, others=others,
                                missing=missing, parse_multi=fields.parse_multi,
-                               previous=previous, following=following, locked=locked(), **extra)
+                               previous=previous, following=following, locked=locked(),
+                               villages=village_list(), unplaced=unplaced, **extra)
 
     def locked():
         """Columns the user cannot change."""
@@ -353,6 +369,10 @@ def create_app(servers=None):
         with db.read(creds) as cur:
             entries = db.history(cur, g.info, record_no)
         labels = {f["column"]: f["label"] for f in all_fields}
+        named = {v["id"]: v["label"] for v in village_list()}
+        for entry in entries:
+            entry["changes"] = [(k, named.get(a, a), named.get(b, b)) if k == "Village_ID" else (k, a, b)
+                                for k, a, b in entry["changes"]]
         return render_template("history.html", record=record, entries=entries, labels=labels)
 
     @app.route("/story/<int:story_id>", methods=["GET", "POST"])
@@ -376,11 +396,23 @@ def create_app(servers=None):
                 return ""
             return str(value).replace("\r\n", "\n")
 
+        def story_parts():
+            """With villages picked by ID, the story's copies of the name are not edited."""
+            return [p for p in db.STORY_PARTS if not (p[0] == "Village_Name" and g.info["villages"])]
+
+        def village_of(village_id):
+            return next((v for v in village_list() if str(v["id"]) == str(village_id)), {})
+
         def current_values(record, people):
             """Every editable field on the page, as text: {form name: value}."""
             columns = ["Translation_Note", "Editor_Notes", "Interview_Date", "Reviewed"]
-            columns += [f"{name}_{lang}" for name, _ in db.STORY_PARTS for lang in ("Lo", "En")]
+            columns += [f"{name}_{lang}" for name, _ in story_parts() for lang in ("Lo", "En")]
+            if g.info["villages"]:
+                columns.append("Village_ID")
             out = {c: text(record[c]) for c in columns if c in record}
+            if g.info["village_lo"]:
+                village = village_of(record.get("Village_ID"))
+                out["Village_Lo"] = text(village.get("lo"))
             for person in people:
                 columns = [f"{name}_{lang}" for name, _ in db.PERSON_PARTS for lang in ("Lo", "En")]
                 for c in columns + ["Age"]:
@@ -391,8 +423,12 @@ def create_app(servers=None):
         def to_db(column, value):
             if column == "Reviewed":
                 return value == "1"
-            if not value.strip():
+            if not value.strip() and column != "Village_ID":
                 return None
+            if column == "Village_ID":
+                if not village_of(value):
+                    raise ValueError("Choose a village for this story.")
+                return int(value)
             try:
                 if column == "Interview_Date":
                     return date.fromisoformat(value.strip()).isoformat()
@@ -404,7 +440,7 @@ def create_app(servers=None):
             return value
 
         def show(record, people, values, originals, version, versions=None, **extra):
-            parts = [(name, label) for name, label in db.STORY_PARTS if name + "_Lo" in record]
+            parts = [(name, label) for name, label in story_parts() if name + "_Lo" in record]
             groups, known = [], {}
             if g.info["manage_people"]:
                 with db.read(creds) as cur:
@@ -420,7 +456,8 @@ def create_app(servers=None):
                 groups.append({"role": role, "members": members, "known": known.get(role, [])})
             return render_template("story.html", record=record, parts=parts, groups=groups,
                                    person_parts=db.PERSON_PARTS, values=values,
-                                   originals=originals, version=version, **extra)
+                                   originals=originals, version=version, villages=village_list(),
+                                   village=village_of(record.get("Village_ID")), **extra)
 
         record, version, people = read()
         now = current_values(record, people)
@@ -458,12 +495,27 @@ def create_app(servers=None):
                     story_changes[column] = to_db(column, value)
             except ValueError as e:
                 errors.append(str(e))
+        village_lo = None                       # (village ID, new Lao name)
+        if not errors and g.info["villages"]:
+            moved = "Village_ID" in story_changes
+            chosen = village_of(story_changes.get("Village_ID", record["Village_ID"]))
+            typed = story_changes.pop("Village_Lo", None)
+            if "Village_Lo" in mine and not moved and chosen:
+                village_lo = (chosen["id"], typed)
+                if "Village_Name_Lo" in record:
+                    story_changes["Village_Name_Lo"] = typed
+            if moved:                           # the story's copies follow the village
+                for column, name in (("Village_Name_En", chosen["name"]), ("Village_Name_Lo", chosen["lo"])):
+                    if column in record:
+                        story_changes[column] = name
         if not errors:
             try:
                 with db.transaction(creds) as cur:
                     if gone:
                         raise db.Conflict()
                     db.update_story(cur, story_id, version, story_changes)
+                    if village_lo:
+                        db.set_village_lo(cur, *village_lo)
                     for pid, changes in person_changes.items():
                         db.update_person(cur, pid, versions[pid], changes)
                     done, anchor = "", None

@@ -24,6 +24,14 @@
           <label class="check"><input type="checkbox" name="{{ name }}" value="{{ extra }}" checked> {{ extra }} <em>(older value)</em></label>
         {% endfor %}
       </fieldset>
+    {% elif f.kind == "village" %}
+      <label>{{ f.label }}
+        <select name="{{ name }}">
+          <option value=""></option>
+          {% for v in villages %}<option value="{{ v.id }}" {% if v.id|string == value %}selected{% endif %}>{{ v.label }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if unplaced %}<p class="muted">The tablet wrote "{{ unplaced }}", which matches no one village.</p>{% endif %}
     {% elif f.kind == "select" %}
       {% set known = f.choices | map(attribute=0) | list %}
       <label>{{ f.label }}

@@ -30,7 +30,13 @@
       <td data-sort="{{ 'story' if told else '' }}">{% for n in told %}<a href="{{ url_for('story', story_id=n) }}">story</a> {% endfor %}</td>
       <td>{% if r.Load_Status %}<span class="mark">{{ r.Load_Status }}</span>{% endif %}</td>
     </tr>
-  {% else %}<tr><td colspan="8" class="muted">No sites found.</td></tr>{% endfor %}
+  {% else %}{% if not alone %}<tr><td colspan="8" class="muted">No sites found.</td></tr>{% endif %}{% endfor %}
+  {% for s in alone %}
+    <tr>
+      <td></td><td class="muted">(no site)</td><td></td><td>{{ s.village }}</td><td>{{ s.district or "" }}</td><td></td>
+      <td data-sort="story"><a href="{{ url_for('story', story_id=s.Story_ID) }}">story</a></td><td></td>
+    </tr>
+  {% endfor %}
   </tbody>
 </table>
 </div>

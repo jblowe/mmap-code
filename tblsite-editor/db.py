@@ -5,7 +5,6 @@ each sign-in keeps one connection open, and reading does without BEGIN and COMMI
 """
 from __future__ import annotations
 
-import re
 import threading
 import time
 from contextlib import contextmanager
@@ -138,8 +137,13 @@ def describe(cur):
               AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
           (SELECT json_agg(tgname) FROM pg_trigger
             WHERE tgrelid = to_regclass('"tblSite"') AND tgenabled <> 'D') AS triggers,
-          coalesce(has_table_privilege(to_regclass('"tblStories"'), 'SELECT'), false)
-            AND coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false) AS stories,
+          coalesce(has_table_privilege(to_regclass('"tblStories"'), 'SELECT'), false) AS stories,
+          coalesce(has_table_privilege(to_regclass('"tblStorySites"'), 'SELECT'), false) AS story_sites,
+          coalesce(has_table_privilege(to_regclass('"tblVillage"'), 'SELECT'), false) AS villages,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('"tblVillage"')
+                            AND attname = 'Village_Name_Lo' AND NOT attisdropped)
+               THEN has_column_privilege(to_regclass('"tblVillage"'), 'Village_Name_Lo', 'UPDATE')
+               END AS village_lo,
           coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'SELECT'), false)
             AND coalesce(has_table_privilege(to_regclass('"tblStoryParticipants"'), 'SELECT'), false) AS people,
           coalesce(has_table_privilege(to_regclass('"tblParticipants"'), 'INSERT'), false)
@@ -157,6 +161,8 @@ def describe(cur):
     if not columns:
         raise psycopg2.ProgrammingError('no table "tblSite" that this user can see')
     triggers = set(found["triggers"] or [])
+    # villages by ID need the database of village-migration stage 3
+    villages = found["villages"] and columns.get("Village_ID") == "integer" and found["village_lo"] is not None
     return {
         "columns": columns,
         "history": "old_row" in history,
@@ -165,22 +171,66 @@ def describe(cur):
         "stamps": "tblSite_stamp" in triggers,
         "keeps_deleted": "old_row" in history and "tblSite_keep_deleted" in triggers,
         # the stories are optional too, and not every user may read or change them
-        "stories": found["stories"],
+        "stories": found["stories"] and (villages or found["story_sites"]),
+        "villages": villages,
+        "village_lo": villages and found["village_lo"],     # may correct the Lao name
         "people": found["people"],
         "manage_people": found["people"] and found["manage"],
     }
 
 
+# the name of a site's village, for a query on tblSite
+VILLAGE_OF = '(SELECT v."Village_Name" FROM "tblVillage" v WHERE v."Location_ID" = "tblSite"."Village_ID")'
+
+
+def village_name(info):
+    """SQL for a site's village name. A tablet record whose village could not be
+    placed has no ID: show what the tablet wrote, while there is a column for it."""
+    if not info["villages"]:
+        return sql.Identifier("Vill_Name") if "Vill_Name" in info["columns"] else sql.SQL("NULL")
+    if "Vill_Name" in info["columns"]:
+        return sql.SQL("coalesce(" + VILLAGE_OF + ', "Vill_Name")')
+    return sql.SQL(VILLAGE_OF)
+
+
+def villages(cur):
+    """Every village, for the dropdowns. Names repeat, so each is labelled with its place."""
+    cur.execute('SELECT "Location_ID" AS id, "Village_Name" AS name, "Village_Name_Lo" AS lo, '
+                '"District" AS district, "Province" AS province, "Country" AS country '
+                'FROM "tblVillage" ORDER BY lower("Village_Name"), "Province", "District", "Location_ID"')
+    found = cur.fetchall()
+    for v in found:
+        place = ", ".join(x for x in (v["district"], v["province"]) if x) or v["country"]
+        v["label"] = f"{v['name']} ({place or v['id']})"
+    return found
+
+
+def with_village_name(cur, info, values):
+    """While tblSite still has Vill_Name, keep it in step with the chosen village."""
+    if not (info["villages"] and "Village_ID" in values and "Vill_Name" in info["columns"]):
+        return values
+    cur.execute('SELECT "Village_Name" AS name FROM "tblVillage" WHERE "Location_ID" = %s',
+                (values["Village_ID"],))
+    found = cur.fetchone()
+    return dict(values, Vill_Name=found["name"] if found else None)
+
+
+def set_village_lo(cur, village_id, name):
+    cur.execute('UPDATE "tblVillage" SET "Village_Name_Lo" = %s WHERE "Location_ID" = %s', (name, village_id))
+
+
 def list_sites(cur, info, q="", district="", status=""):
     """Every matching site: the page sorts them itself."""
     columns = info["columns"]
-    shown = [c for c in (KEY, "Site_Name", "Site_Short", "Vill_Name", "district",
-                         "Site_Date", "Load_Status") if c in columns]
+    shown = [sql.Identifier(c) for c in (KEY, "Site_Name", "Site_Short", "district",
+                                         "Site_Date", "Load_Status") if c in columns]
+    shown.append(sql.SQL('{} AS "Vill_Name"').format(village_name(info)))
     where, args = [], []
     if q:
-        searched = [c for c in ("Site_Name", "Site_Short", "Vill_Name") if c in columns]
+        searched = [sql.Identifier(c) for c in ("Site_Name", "Site_Short") if c in columns]
+        searched.append(village_name(info))
         where.append(sql.SQL("({})").format(sql.SQL(" OR ").join(
-            sql.SQL("{} ILIKE %s").format(sql.Identifier(c)) for c in searched)))
+            sql.SQL("{} ILIKE %s").format(c) for c in searched)))
         pattern = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         args += [pattern] * len(searched)
     if district and "district" in columns:
@@ -194,39 +244,34 @@ def list_sites(cur, info, q="", district="", status=""):
             args.append(status)
     clause = sql.SQL("WHERE ") + sql.SQL(" AND ").join(where) if where else sql.SQL("")
     cur.execute(sql.SQL("SELECT {} FROM {} {} ORDER BY {}").format(
-        sql.SQL(", ").join(map(sql.Identifier, shown)), TABLE, clause, by_name(info)), args)
+        sql.SQL(", ").join(shown), TABLE, clause, by_name(info)), args)
     return cur.fetchall()
 
 
-# the usual ways one Lao word is spelled in English
-SPELLINGS = {"houay": "huay", "huai": "huay", "had": "hat", "lad": "lat", "meung": "muang", "mueng": "muang"}
-
-
-def village_key(name):
-    """For matching village names: "Ban Houay Hoy" and "Huay Hoy" are one village."""
-    words = re.sub(r"^\s*(ban\s+|b\.)", "", (name or "").lower()).split()
-    return re.sub(r"[^a-z0-9]", "", "".join(SPELLINGS.get(w, w) for w in words))
-
-
 def story_links(cur, info):
-    """{site Record_No: [Story_ID, ...]}: linked sites, and every site in a story's village."""
+    """{site Record_No: [Story_ID, ...]}: every story of the site's village."""
     if not info["stories"]:
         return {}
-    cur.execute('SELECT "Site_Record_No" AS site, "Story_ID" AS story FROM "tblStorySites"')
-    pairs = {(row["site"], row["story"]) for row in cur.fetchall()}
-    if "Vill_Name" in info["columns"]:
-        cur.execute('SELECT "Story_ID" AS story, "Village_Name_En" AS village FROM "tblStories"')
-        told = {}
-        for row in cur.fetchall():
-            if village_key(row["village"]):
-                told.setdefault(village_key(row["village"]), []).append(row["story"])
-        cur.execute(sql.SQL('SELECT {} AS site, "Vill_Name" AS village FROM "tblSite"').format(sql.Identifier(KEY)))
-        pairs.update((row["site"], story) for row in cur.fetchall()
-                     for story in told.get(village_key(row["village"]), []))
+    if info["villages"]:
+        cur.execute(sql.SQL('SELECT "tblSite".{} AS site, s."Story_ID" AS story FROM "tblSite" '
+                            'JOIN "tblStories" s USING ("Village_ID") ORDER BY 1, 2').format(sql.Identifier(KEY)))
+    else:
+        cur.execute('SELECT "Site_Record_No" AS site, "Story_ID" AS story FROM "tblStorySites" ORDER BY 1, 2')
     links = {}
-    for site, story in sorted(pairs):
-        links.setdefault(site, []).append(story)
+    for row in cur.fetchall():
+        links.setdefault(row["site"], []).append(row["story"])
     return links
+
+
+def stories_without_sites(cur, info, q=""):
+    """Stories whose village has no site, so that they can still be reached."""
+    if not (info["stories"] and info["villages"]):
+        return []
+    cur.execute('SELECT s."Story_ID", v."Village_Name" AS village, v."District" AS district '
+                'FROM "tblStories" s JOIN "tblVillage" v ON v."Location_ID" = s."Village_ID" '
+                'WHERE NOT EXISTS (SELECT 1 FROM "tblSite" t WHERE t."Village_ID" = s."Village_ID") '
+                'ORDER BY lower(v."Village_Name"), 1')
+    return [r for r in cur.fetchall() if q.lower() in (r["village"] or "").lower()]
 
 
 def get_story(cur, story_id, lock=False):
@@ -381,6 +426,7 @@ def update(cur, info, record_no, version, changes):
     row, current = get(cur, record_no, lock=True)
     if row is None or current != version:
         raise Conflict()
+    changes = with_village_name(cur, info, changes)
     if changes:
         sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes]
         if stamp_needed(info):
@@ -390,6 +436,7 @@ def update(cur, info, record_no, version, changes):
 
 
 def insert(cur, info, values):
+    values = with_village_name(cur, info, values)
     names = list(values)
     items = [sql.Identifier(n) for n in names]
     marks = [sql.Placeholder() for _ in names]

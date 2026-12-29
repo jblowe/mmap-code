@@ -205,7 +205,8 @@ def scenario(client, triggers):
     query('UPDATE "tblSite" SET "Last_Modified" = %s WHERE "Record_No" = %s', "2000-01-01", n)
     first = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
     second = first.copy()
-    first["Vill_Name"] = "Ban One"
+    village = query('SELECT "Location_ID" AS id, "Village_Name" AS name FROM "tblVillage" ORDER BY 1 LIMIT 1')[0]
+    first["Village_ID"] = str(village["id"])
     first["Site_Date"] = "1999-01-01"
     assert client.post(f"/site/{n}", data=first).status_code == 302
     second["Site_Short"] = "short"
@@ -213,12 +214,12 @@ def scenario(client, triggers):
     assert "Not saved" in reply and row(n)["Site_Short"] is None
     again = browser_post(reply)
     assert client.post(f"/site/{n}", data=again).status_code == 302
-    assert (row(n)["Site_Short"], row(n)["Vill_Name"]) == ("short", "Ban One")
+    assert (row(n)["Site_Short"], row(n)["Village_ID"]) == ("short", village["id"])
 
     assert not row(n)["Last_Modified"].startswith("2000")
     assert row(n)["Site_Date"] == added["Site_Date"] != "1999-01-01"
     history = client.get(f"/site/{n}/history").get_data(as_text=True)
-    assert ("Ban One" in history) == triggers
+    assert (village["name"] in history) == triggers
 
     query('UPDATE "tblSite" SET "Load_Status" = %s WHERE "Record_No" = %s', "new", n)
     client.post(f"/site/{n}/accept", data={"csrf": token})
@@ -237,7 +238,7 @@ def scenario(client, triggers):
     kept = query('SELECT old_row, changed_by FROM "tblSite_history" WHERE "Record_No" = %s '
                  'ORDER BY history_id DESC LIMIT 1', n)
     if triggers:
-        assert kept[0]["old_row"]["Vill_Name"] == "Ban One" and kept[0]["changed_by"]
+        assert kept[0]["old_row"]["Village_ID"] == village["id"] and kept[0]["changed_by"]
     else:
         assert kept == []
 
@@ -261,8 +262,9 @@ def test_saving_untouched_stories_changes_nothing(client):
 
 @needs_db
 def test_story_link_edit_and_conflict(client):
-    n = query('SELECT "Story_ID" AS n FROM "tblStorySites" ORDER BY 1 LIMIT 1')[0]["n"]
+    n = query('SELECT s."Story_ID" AS n FROM "tblStories" s JOIN "tblSite" t USING ("Village_ID") ORDER BY 1 LIMIT 1')[0]["n"]
     assert f'href="/story/{n}">story</a>' in client.get("/").get_data(as_text=True)
+    query('UPDATE "tblStories" SET "Reviewed" = false WHERE "Story_ID" = %s', n)
     before = story_row(n)
     first, second = story_post(client, n), story_post(client, n)
     try:
@@ -442,8 +444,42 @@ def test_repeated_name_or_short_id_is_declined(client):
         query('DROP INDEX "tblSite_name_unique", "tblSite_short_unique"')
 
 
-def test_village_names_match_across_spellings():
-    from db import village_key
-    assert village_key("Ban Houay Hoy") == village_key("huay hoy") == village_key("B. Huai-Hoy".replace("-", " "))
-    assert village_key("Ban Hat Sao") != village_key("Ban Hat Soua")
-    assert village_key(None) == ""
+@needs_db
+def test_village_is_picked_by_id(client):
+    one, two = query('SELECT "Location_ID" AS id, "Village_Name" AS name FROM "tblVillage" ORDER BY 1 LIMIT 2')
+    data = browser_post(client.get("/site/new").get_data(as_text=True))
+    data["Site_Name"], data["Village_ID"] = "Village test site", str(one["id"])
+    n = int(client.post("/site/new", data=data).headers["Location"].rsplit("/", 1)[1])
+    try:
+        assert (row(n)["Village_ID"], row(n).get("Vill_Name", one["name"])) == (one["id"], one["name"])
+        data = browser_post(client.get(f"/site/{n}").get_data(as_text=True))
+        data["Village_ID"] = str(two["id"])
+        assert client.post(f"/site/{n}", data=data).status_code == 302
+        assert (row(n)["Village_ID"], row(n).get("Vill_Name", two["name"])) == (two["id"], two["name"])
+    finally:
+        query('DELETE FROM "tblSite" WHERE "Record_No" = %s', n)
+
+
+@needs_db
+def test_story_village_and_links(client):
+    n = query('SELECT "Story_ID" AS n FROM "tblStories" ORDER BY 1 LIMIT 1')[0]["n"]
+    before = story_row(n)
+    other = query('SELECT "Village_ID" AS id FROM "tblSite" WHERE "Village_ID" <> %s ORDER BY "Record_No" LIMIT 1',
+                  before["Village_ID"])[0]["id"]
+    site = query('SELECT "Record_No" AS n FROM "tblSite" WHERE "Village_ID" = %s ORDER BY 1 LIMIT 1', other)[0]["n"]
+    try:
+        data = story_post(client, n)
+        data["Village_ID"] = str(other)
+        assert client.post(f"/story/{n}", data=data).status_code == 302
+        assert story_row(n)["Village_ID"] == other
+        name = query('SELECT "Village_Name" AS v FROM "tblVillage" WHERE "Location_ID" = %s', other)[0]["v"]
+        assert story_row(n).get("Village_Name_En", name) == name
+        listed = client.get("/").get_data(as_text=True)
+        assert f'href="/story/{n}">story</a>' in listed.split(f'data-record="{site}"')[1].split("</tr>")[0]
+        data = story_post(client, n)
+        data["Village_ID"] = ""
+        assert "Choose a village" in client.post(f"/story/{n}", data=data).get_data(as_text=True)
+    finally:
+        kept = [c for c in ("Village_ID", "Village_Name_En", "Village_Name_Lo") if c in before]
+        query('UPDATE "tblStories" SET ' + ", ".join(f'"{c}" = %s' for c in kept) + ' WHERE "Story_ID" = %s',
+              *[before[c] for c in kept], n)
