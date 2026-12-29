@@ -5,12 +5,13 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QImage, QImageIOHandler, QImageReader, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QPoint, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import (QColor, QIcon, QImage, QImageIOHandler, QImageReader, QKeySequence,
+                           QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import core
 
@@ -20,9 +21,9 @@ ROW_HEIGHT = 64
 # photos read at a time, so that the progress bar can move
 BATCH = 100
 THUMB = QSize(76, 56)
-THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL = range(7)
-# the last column, Comments, takes whatever width is left
-WIDTHS = (86, 147, 170, 220, 170, 110, 210)
+THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL, DELETE_COL = range(8)
+# Comments takes whatever width is left
+WIDTHS = (86, 147, 170, 220, 170, 110, 210, 36)
 OUTLINES = {"red": "#d32f2f", "amber": "#e69500", "green": "#2e7d32"}
 
 
@@ -73,6 +74,22 @@ class Comment(QPlainTextEdit):
         super().__init__(text)
         self.setTabChangesFocus(True)
         self.setFixedHeight(2 * self.fontMetrics().lineSpacing() + 10)
+
+
+def trash_icon():
+    """A red bin, drawn here so that it looks the same on Windows and Mac."""
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(OUTLINES["red"]), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawLine(10, 16, 54, 16)                        # lid
+    painter.drawPolyline([QPoint(24, 15), QPoint(24, 7), QPoint(40, 7), QPoint(40, 15)])
+    painter.drawPolyline([QPoint(16, 17), QPoint(19, 57), QPoint(45, 57), QPoint(48, 17)])
+    for x in (27, 37):
+        painter.drawLine(x, 27, x, 47)
+    painter.end()
+    return QIcon(pixmap)
 
 
 class Viewer(QDialog):
@@ -298,7 +315,7 @@ class Window(QMainWindow):
 
         self.table = QTableWidget(0, len(WIDTHS))
         self.table.setHorizontalHeaderLabels(
-            ["", "Filename", "Author", "Title (site)", "Subject", "Date", "Comments"])
+            ["", "Filename", "Author", "Title (site)", "Subject", "Date", "Comments", ""])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -308,7 +325,10 @@ class Window(QMainWindow):
         header = self.table.horizontalHeader()
         for i, width in enumerate(WIDTHS):
             self.table.setColumnWidth(i, width)
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(COMMENT_COL, QHeaderView.Stretch)
+        header.setSectionResizeMode(DELETE_COL, QHeaderView.Fixed)
+        self.trash = trash_icon()
         # a long filename keeps its start and its end; the tooltip has all of it
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.ElideMiddle)
@@ -356,7 +376,7 @@ class Window(QMainWindow):
         layout.addLayout(bottom)
         self.setCentralWidget(body)
         self.setMinimumWidth(980)
-        self.resize(1160, 260)
+        self.resize(1180, 260)
 
         self.thumb_timer = QTimer(self)
         self.thumb_timer.timeout.connect(self.next_thumbnail)
@@ -488,7 +508,44 @@ class Window(QMainWindow):
         for column, cell in zip((AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL),
                                 row.cells):
             self.table.setCellWidget(at, column, cell)
+        self.table.setCellWidget(at, DELETE_COL, self.delete_button(row))
         self.thumbs.append((thumb, photo["path"]))
+
+    def delete_button(self, row):
+        button = QToolButton()
+        button.setIcon(self.trash)
+        button.setIconSize(QSize(18, 18))
+        button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.NoFocus)       # never pressed by the keyboard by mistake
+        button.setToolTip("Delete this photo from the disk")
+        button.clicked.connect(lambda: self.delete_photo(row))
+        cell = QWidget()
+        layout = QHBoxLayout(cell)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(button, alignment=Qt.AlignCenter)
+        return cell
+
+    def delete_photo(self, row):
+        """Delete the file itself, after asking."""
+        if self.loading:
+            return
+        path = row.photo["path"]
+        box = QMessageBox(QMessageBox.Warning, APP_NAME, f"Delete {path.name}?",
+                          QMessageBox.NoButton, self)
+        box.setTextFormat(Qt.PlainText)
+        box.setInformativeText("The photo file is deleted from the disk, not just removed "
+                               f"from this list.\nThis cannot be undone.\n\n{path}")
+        delete = box.addButton("Delete", QMessageBox.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.Cancel))
+        box.exec()
+        if box.clickedButton() is not delete:
+            return
+        try:
+            path.unlink()
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Could not delete {path.name}:\n{e}")
+            return
+        self.remove_rows([self.rows.index(row)])
 
     def next_thumbnail(self):
         if not self.thumbs:
@@ -523,8 +580,11 @@ class Window(QMainWindow):
         combo.setCurrentIndex(0)
 
     def remove_selected(self):
-        chosen = sorted({i.row() for i in self.table.selectionModel().selectedRows()}, reverse=True)
-        for i in chosen:
+        self.remove_rows({i.row() for i in self.table.selectionModel().selectedRows()})
+
+    def remove_rows(self, indexes):
+        """Take photos off the list; their files are not touched."""
+        for i in sorted(indexes, reverse=True):
             self.thumbs = [t for t in self.thumbs if t[1] != self.rows[i].photo["path"]]
             self.table.removeRow(i)
             del self.rows[i]

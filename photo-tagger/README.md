@@ -57,6 +57,9 @@ taken from the filename). The small text under a field says why:
   (and EXIF UserComment). It shows what is in the photo, which on some phones is
   machine-made text, and is written only if you change it.
 * An empty value never erases what is in a photo.
+* The **bin** button at the end of a row deletes that photo's file from the disk,
+  after asking. **It cannot be undone.** (**Remove selected** and **Clear** only
+  take photos off the list.)
 * **Save** rewrites the photos where they are and keeps no copy (Box keeps
   earlier versions). The picture itself is not re-compressed.
 
