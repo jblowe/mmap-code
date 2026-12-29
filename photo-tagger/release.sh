@@ -53,7 +53,7 @@ fetch() {
     local version tag name digest
     version=$(current)
     tag="$PREFIX$version"
-    name="MMAPPhotoTagger-setupV$version.exe"
+    name="MMAPPhotoTagger-$version-setup.exe"
     digest=$(gh release view "$tag" --json assets \
         --jq ".assets[] | select(.name == \"$name\") | .digest") ||
         die "there is no release of $version to download"

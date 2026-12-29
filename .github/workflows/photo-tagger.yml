@@ -83,8 +83,8 @@ jobs:
             git log --format='- %s' "$previous..$GITHUB_SHA" -- photo-tagger \
               photo-pipeline/mmap-names.toml mmap-solr/pipeline/generate_site_catalog.py
           } > notes.md
-          cp installer/MMAPPhotoTagger-setup.exe "MMAPPhotoTagger-setupV$VERSION.exe"
-          gh release create "$tag" "MMAPPhotoTagger-setupV$VERSION.exe" --target "$GITHUB_SHA" \
+          cp installer/MMAPPhotoTagger-setup.exe "MMAPPhotoTagger-$VERSION-setup.exe"
+          gh release create "$tag" "MMAPPhotoTagger-$VERSION-setup.exe" --target "$GITHUB_SHA" \
             --title "MMAP Photo Tagger $VERSION" --notes-file notes.md --latest=false
           gh release view "$LATEST" >/dev/null 2>&1 ||
             gh release create "$LATEST" --target "$GITHUB_SHA" --title "MMAP Photo Tagger" --notes ""

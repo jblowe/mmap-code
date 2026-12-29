@@ -118,7 +118,7 @@ of release it is:
 ```
 
 It shows the changes and the new number, and after you answer `y`, GitHub builds,
-tests and publishes. The installer, `MMAPPhotoTagger-setupVX.Y.Z.exe`, is then
+tests and publishes. The installer, `MMAPPhotoTagger-X.Y.Z-setup.exe`, is then
 checked and copied to `~/Downloads` and to `MMAP-Laos/Tools` in Box; older ones
 stay. The app shows its version in the window title. It needs the GitHub
 command line, `gh`, signed in.
