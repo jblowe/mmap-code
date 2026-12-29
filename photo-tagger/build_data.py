@@ -86,7 +86,8 @@ def main():
     sites = parse_sites_csv(SITES)
     if SITES_GPS.exists() and not args.no_gps:
         sites.update(parse_sites_csv(SITES_GPS))
-    data = {"built": date.today().isoformat(), "authors": authors,
+    data = {"version": os.environ.get("APP_VERSION") or "dev",
+            "built": date.today().isoformat(), "authors": authors,
             "subjects": subjects(), "sites": sites}
     out = HERE / "build" / "data.json"
     out.parent.mkdir(exist_ok=True)

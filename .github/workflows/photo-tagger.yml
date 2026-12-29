@@ -2,6 +2,12 @@ name: MMAP Photo Tagger installer
 
 on:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version number goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
   push:
     paths:
       - "photo-tagger/**"
@@ -13,7 +19,23 @@ permissions:
   contents: read
 
 jobs:
+  # The number of the release being made; empty for an ordinary build.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # all the tags
+      - id: next
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: |
+          version=$(bash photo-tagger/release.sh next "${{ inputs.bump }}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +44,8 @@ jobs:
           python-version: "3.11"
       - name: Build and test the app and installer
         shell: powershell
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
         run: ./photo-tagger/build_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
@@ -33,21 +57,36 @@ jobs:
   # only when the workflow is started by hand.
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: windows
+    needs: [version, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: photo-tagger-latest
+      VERSION: ${{ needs.version.outputs.version }}
+      LATEST: photo-tagger-latest    # keeps one download link for the team
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # for the list of changes
       - uses: actions/download-artifact@v4
         with:
           name: MMAPPhotoTagger-setup
+          path: installer
       - name: Publish the installer
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "MMAP Photo Tagger" --notes ""
-          gh release upload "$TAG" MMAPPhotoTagger-setup.exe --clobber
-          gh release edit "$TAG" --notes "Windows 11 installer, built from $GITHUB_SHA. If Windows warns, choose More info, then Run anyway."
+          tag="photo-tagger-v$VERSION"
+          previous=$(git tag -l 'photo-tagger-v*' --sort=-v:refname | head -1)
+          {
+            echo "Windows 11 installer. If Windows warns, choose More info, then Run anyway."
+            echo
+            git log --format='- %s' "$previous..$GITHUB_SHA" -- photo-tagger \
+              photo-pipeline/mmap-names.toml mmap-solr/pipeline/generate_site_catalog.py
+          } > notes.md
+          cp installer/MMAPPhotoTagger-setup.exe "MMAPPhotoTagger-setupV$VERSION.exe"
+          gh release create "$tag" "MMAPPhotoTagger-setupV$VERSION.exe" --target "$GITHUB_SHA" \
+            --title "MMAP Photo Tagger $VERSION" --notes-file notes.md --latest=false
+          gh release view "$LATEST" >/dev/null 2>&1 ||
+            gh release create "$LATEST" --target "$GITHUB_SHA" --title "MMAP Photo Tagger" --notes ""
+          gh release upload "$LATEST" installer/MMAPPhotoTagger-setup.exe --clobber
+          gh release edit "$LATEST" --notes "Version $VERSION. If Windows warns, choose More info, then Run anyway."

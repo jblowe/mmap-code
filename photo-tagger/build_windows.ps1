@@ -36,4 +36,6 @@ if ($run.ExitCode -ne 0) {
 
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; Check }
-& $iscc installer.iss; Check
+# APP_VERSION is set when GitHub builds a release
+$appVersion = if ($env:APP_VERSION) { $env:APP_VERSION } else { "0.0.0" }
+& $iscc "/DAppVersion=$appVersion" installer.iss; Check

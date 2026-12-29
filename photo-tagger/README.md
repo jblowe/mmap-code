@@ -95,24 +95,46 @@ obsolete `Misc` and `Artifacts`.
 
 GitHub builds it (workflow *MMAP Photo Tagger installer*) on each push that
 changes the app or its lists. Download `MMAPPhotoTagger-setup` from the run's
-page under *Actions*. Or on a Windows machine with Python 3.11:
+page under *Actions*. Such a build is version `dev`, and nothing is published.
+Or on a Windows machine with Python 3.11:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build_windows.ps1
 ```
 
-To let people download it without signing in to GitHub, publish it as a release:
-*Actions*, *MMAP Photo Tagger installer*, *Run workflow* on `main`, or
-
-```bash
-gh workflow run photo-tagger.yml
-```
-
-The public link, which each later publish replaces, is
-<https://github.com/jblowe/mmap-code/releases/download/photo-tagger-latest/MMAPPhotoTagger-setup.exe>
-
 The installer is not code-signed, so Windows warns on first run: choose
 *More info*, then *Run anyway*.
+
+#### Releases
+
+Either ask Claude ("release a minor version of the photo tagger"), or follow
+this recipe. Commit and push, then on the Mac, in this folder, choose what kind
+of release it is:
+
+```bash
+./release.sh patch    # fixes                        1.3.0 -> 1.3.1
+./release.sh minor    # new features                 1.3.0 -> 1.4.0
+./release.sh major    # big changes in how it works  1.3.0 -> 2.0.0
+```
+
+It shows the changes and the new number, and after you answer `y`, GitHub builds,
+tests and publishes. The installer, `MMAPPhotoTagger-setupVX.Y.Z.exe`, is then
+checked and copied to `~/Downloads` and to `MMAP-Laos/Tools` in Box; older ones
+stay. The app shows its version in the window title. It needs the GitHub
+command line, `gh`, signed in.
+
+A release can also be started from GitHub (*Actions*, *MMAP Photo Tagger
+installer*, *Run workflow* on `main`). GitHub cannot reach your computer, so
+afterwards run `./release.sh fetch`.
+
+How it works: `release.sh` and the workflow `.github/workflows/photo-tagger.yml`,
+nothing else (not Commitizen). The version is the highest `photo-tagger-vX.Y.Z`
+git tag plus the step you choose; it is not guessed from commit messages, and no
+version number is kept in a file.
+
+Each version has its own page under *Releases*. The link for the team, always
+the newest version, needs no sign-in:
+<https://github.com/jblowe/mmap-code/releases/download/photo-tagger-latest/MMAPPhotoTagger-setup.exe>
 
 #### Tests
 

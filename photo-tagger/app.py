@@ -296,7 +296,6 @@ class Row:
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
         self.setAcceptDrops(True)
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
         self.imported = folder / "sites.csv"
@@ -305,6 +304,7 @@ class Window(QMainWindow):
         except ValueError as e:
             QMessageBox.warning(self, APP_NAME, f"The imported site list is unreadable: {e}")
             self.data = core.load_data()
+        self.setWindowTitle(f"{APP_NAME} {self.data.get('version', 'dev')}")
         self.rows, self.thumbs = [], []
         self.loading = False
 
