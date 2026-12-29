@@ -1,8 +1,8 @@
 # mmap-code
 
 Code for the **Middle Mekong Archaeology Project (MMAP)** — managing its
-metadata, images, and search. This repository collects six
-codebases, each in its own top-level directory:
+metadata, images, and search. This repository collects seven
+codebases, each in its own top-level directory, plus project documentation:
 
 | Directory | What it is |
 |-----------|------------|
@@ -12,6 +12,8 @@ codebases, each in its own top-level directory:
 | [`photo-tagger/`](photo-tagger/) | A small Windows 11 desktop app for writing author, site, subject and date into photos. |
 | [`site-stories/`](site-stories/) | Imports the village interview documents (Lao and English) into Postgres. |
 | [`pg-editor/`](pg-editor/) | A small Flask web app for browsing and editing the MMAP Postgres tables directly in the browser. |
+| [`tblsite-editor/`](tblsite-editor/) | A small Flask web app for editing the site records (`tblSite`) and their stories, laid out like the QField form. |
+| [`docs/`](docs/) | Documentation and pages for the project as a whole, such as the Quick Links page. |
 
 Each directory has its own README with setup and usage details.
 
