@@ -6,13 +6,19 @@ passwords and keys do not belong here.
 
 | File | What it is | Where it is published |
 |------|------------|-----------------------|
-| [`mmap.html`](mmap.html) | Quick Links: one page listing the MMAP web sites | <https://johnblowe.com/mmap.html>, short link <https://is.gd/mmap1> |
+| [`mmap.html`](mmap.html) | Quick Links: one page listing the MMAP web sites, in Lao and English | <https://johnblowe.com/mmap.html>, short link <https://is.gd/mmap1> |
 
 ## mmap.html
 
-A single static page: the logo and styles are inside it. The Description column
-is commented out, not deleted; to show it, remove the `<!--` and `-->` around
-its heading and around the description in each row.
+A single static page: the logo, flags, styles and script are inside it. The flag
+buttons switch between Lao, the default, and English; the page remembers each
+visitor's choice. `mmap.html#en` and `mmap.html#lo` link to one language.
+
+Each language has its own table, so make every change to a link in both.
+
+The Description column is commented out, not deleted; to show it, remove the
+`<!--` and `-->` around its heading and around the description in each row, in
+both tables.
 
 To publish it, from the top of this repository on the Mac:
 
