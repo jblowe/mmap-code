@@ -44,6 +44,10 @@ th[aria-sort="descending"] button::after { content: " \25BC"; font-size: .7em; }
 .group { grid-column: 1 / -1; }
 .group.titled { border: 1px solid #ddd; border-radius: 8px; padding: 0 .8rem .8rem; }
 .savebar { position: sticky; bottom: 0; z-index: 2; background: #fafaf8; border-top: 1px solid #ddd; padding: .7rem 0; margin-top: 1rem; display: flex; gap: 1rem; align-items: center; }
+/* the row with the village list: it gets 20% more room, taken from "Time spent" */
+@media (min-width: 34.01rem) {
+  .cols-3:has(> div > label > select[name="Village_ID"]) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr); }
+}
 @media (max-width: 34rem) { .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* the list gets more room than the form */
 main:has(#site-list) { max-width: 90rem; }
