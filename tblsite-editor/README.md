@@ -26,6 +26,21 @@ short IDs unique, ignoring case (and, for names, spaces and punctuation). With
 it installed, saving a name or short ID that another site has is refused, with a
 message naming that site.
 
+## Versions
+
+The version is shown at the foot of each page. To release one, commit and push,
+then on the Mac, in this folder, choose what kind of release it is:
+
+```bash
+./release.sh patch    # fixes                        1.0.0 -> 1.0.1
+./release.sh minor    # new features                 1.0.0 -> 1.1.0
+./release.sh major    # big changes in how it works  1.0.0 -> 2.0.0
+```
+
+It runs the tests, shows the changes and the new number, and after you answer
+`y`, writes `VERSION`, commits, tags `tblsite-editor-vX.Y.Z`, pushes and makes a
+page under *Releases* on GitHub. It does not deploy: see [DEPLOY.md](DEPLOY.md).
+
 ## Stories
 
 A site has a "story" link in the list if a village interview is linked to it, or was held in
