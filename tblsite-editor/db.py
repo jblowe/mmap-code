@@ -22,7 +22,7 @@ STORIES = sql.Identifier("tblStories")
 STORY_PARTS = [("Village_Name", "Village"), ("Title", "Title"),
                ("History_Settlement", "History of settlement"),
                ("Archaeological_Sites", "Archaeological sites reported"),
-               ("Surveyed_Sites", "Sites surveyed"),
+               ("Surveyed_Sites", "Archaeological sites surveyed"),
                ("Archaeological_Evidence", "Archaeological evidence")]
 PEOPLE = sql.Identifier("tblParticipants")
 # tblParticipants columns that come in pairs: <name>_Lo and <name>_En. Age stands alone.
