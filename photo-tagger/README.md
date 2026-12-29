@@ -1,7 +1,7 @@
 ### photo-tagger
 
 A small desktop app for Windows 11 (it also runs on a Mac) that writes Author,
-Title (site), Subject, Date and Comments into photos.
+Title (site), Subject, Date, Comments and Rating into photos.
 
 #### Using it
 
@@ -56,7 +56,10 @@ taken from the filename). The small text under a field says why:
 * **Comments** is free text, two lines visible, written as Windows' "Comments"
   (and EXIF UserComment). It shows what is in the photo, which on some phones is
   machine-made text, and is written only if you change it.
-* An empty value never erases what is in a photo.
+* **Rating**, one to five stars, is for ordering photos for display. Click a
+  star; click the same star again to remove the rating. It is written as the XMP
+  and Windows rating, only if you change it.
+* An empty value never erases what is in a photo (except a rating you remove).
 * The **bin** button at the end of a row deletes that photo's file from the disk,
   after asking. **It cannot be undone.** (**Remove selected** and **Clear** only
   take photos off the list.)

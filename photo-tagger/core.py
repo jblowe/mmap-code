@@ -26,7 +26,10 @@ TAGS = {
     "date": ("ExifIFD:DateTimeOriginal",),
     # what Windows shows as "Comments"
     "comment": ("IFD0:XPComment", "ExifIFD:UserComment"),
+    # stars, 0 to 5; Windows also wants them as a percentage
+    "rating": ("XMP-xmp:Rating", "IFD0:Rating", "IFD0:RatingPercent"),
 }
+PERCENT = (0, 1, 25, 50, 75, 99)     # what Windows writes for 0 to 5 stars
 # read only: some photos have the site here and in no title
 DESCRIPTIONS = ("IFD0:ImageDescription", "XMP-dc:Description")
 # keywords ("Tags" in Windows): Macs show these, but not XPSubject
@@ -240,10 +243,21 @@ def read_photos(paths):
         photo["description"] = next(
             (text_of(meta[t]) for t in DESCRIPTIONS if text_of(meta.get(t))), "")
         photo["date"] = parse_date(photo["date"]) or date_from_name(Path(path).name) or ""
+        photo["rating"] = stars(meta)
         lat, lon = meta.get("Composite:GPSLatitude"), meta.get("Composite:GPSLongitude")
         photo["here"] = (lat, lon) if lat and lon else None
         photos.append(photo)
     return photos
+
+
+def stars(meta):
+    """A photo's rating, 0 (none) to 5. A "rejected" rating of -1 counts as none."""
+    for tag in TAGS["rating"][:2]:
+        try:
+            return min(max(int(meta[tag]), 0), 5)
+        except (KeyError, TypeError, ValueError):
+            pass
+    return 0
 
 
 def keywords(meta):
@@ -263,8 +277,11 @@ def lines_of(text):
     return "\n".join((text or "").splitlines()).strip()
 
 
-def changes(photo, author, title, subject, day, comment=""):
-    """The tags to write. An empty value never erases anything."""
+def changes(photo, author, title, subject, day, comment="", rating=None):
+    """
+    The tags to write. An empty value never erases anything. A rating of 0 does
+    mean "no rating"; None leaves the rating alone.
+    """
     meta, write = photo["meta"], {}
     for field, value in (("author", author), ("title", title), ("subject", subject)):
         value = " ".join((value or "").splitlines()).strip()
@@ -280,6 +297,10 @@ def changes(photo, author, title, subject, day, comment=""):
     now = next((text_of(meta[t]) for t in TAGS["comment"] if text_of(meta.get(t))), "")
     if comment and comment != lines_of(now):
         write.update({t: comment for t in TAGS["comment"]})
+    # like the comment, written only when changed
+    if rating is not None and rating != stars(meta):
+        xmp, exif, percent = TAGS["rating"]
+        write.update({xmp: str(rating), exif: str(rating), percent: str(PERCENT[rating])})
     if day:
         tag = TAGS["date"][0]
         old = text_of(meta.get(tag))

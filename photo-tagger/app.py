@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """MMAP Photo Tagger: drop photos, choose their metadata, save it into them."""
+import math
 import os
 import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QSize, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QIcon, QImage, QImageIOHandler, QImageReader, QKeySequence,
-                           QPainter, QPen, QPixmap, QShortcut)
+                           QPainter, QPen, QPixmap, QPolygonF,
+                           QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
@@ -21,9 +23,9 @@ ROW_HEIGHT = 64
 # photos read at a time, so that the progress bar can move
 BATCH = 100
 THUMB = QSize(76, 56)
-THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL, DELETE_COL = range(8)
+THUMB_COL, NAME_COL, AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL, RATING_COL, DELETE_COL = range(9)
 # Comments takes whatever width is left
-WIDTHS = (86, 147, 170, 220, 170, 110, 210, 36)
+WIDTHS = (86, 147, 170, 200, 170, 110, 210, 108, 36)
 OUTLINES = {"red": "#d32f2f", "amber": "#e69500", "green": "#2e7d32"}
 
 
@@ -39,6 +41,80 @@ class Combo(QComboBox):
 
     def wheelEvent(self, event):
         event.ignore()
+
+
+class Stars(QWidget):
+    """
+    Five stars, gold up to the rating. Click a star to rate; click the rating's
+    own star again to remove it. The mouse shows what a click would give.
+    """
+
+    picked = Signal()           # by the user
+    SIZE = 18
+
+    def __init__(self, value=0):
+        super().__init__()
+        self.rating, self.hover = value, None
+        self.setFixedSize(5 * self.SIZE, self.SIZE + 6)
+        self.setFocusPolicy(Qt.TabFocus)     # no focus box after a click
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def value(self):
+        return self.rating
+
+    def pick(self, value):
+        if value != self.rating:
+            self.rating = value
+            self.update()
+            self.picked.emit()
+
+    def star_at(self, event):
+        return min(max(int(event.position().x()) // self.SIZE + 1, 1), 5)
+
+    def mouseMoveEvent(self, event):
+        self.hover = self.star_at(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        self.hover = None
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            star = self.star_at(event)
+            self.hover = None       # show the result, not what another click would do
+            self.pick(0 if star == self.rating else star)
+
+    def keyPressEvent(self, event):
+        steps = {Qt.Key_Left: -1, Qt.Key_Right: 1}
+        if event.key() in steps:
+            self.pick(min(max(self.rating + steps[event.key()], 0), 5))
+        elif Qt.Key_0 <= event.key() <= Qt.Key_5:
+            self.pick(event.key() - Qt.Key_0)
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        middle = self.height() / 2
+        for i in range(5):
+            centre = QPointF(i * self.SIZE + self.SIZE / 2, middle)
+            points = []
+            for point in range(10):     # outer and inner corners in turn
+                radius = self.SIZE * (0.48 if point % 2 == 0 else 0.21)
+                angle = math.radians(36 * point - 90)
+                points.append(centre + QPointF(math.cos(angle), math.sin(angle)) * radius)
+            full = i < (self.rating if self.hover is None else self.hover)
+            gold = QColor("#f5b301" if self.hover is None else "#ffd45e")
+            painter.setPen(QPen(gold.darker(115) if full else QColor("#9a9a9a"), 1.2))
+            painter.setBrush(gold if full else Qt.NoBrush)
+            painter.drawPolygon(QPolygonF(points))
+        if self.hasFocus():
+            painter.setPen(QPen(self.palette().highlight().color(), 1, Qt.DotLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
 
 class Cell(QFrame):
@@ -152,8 +228,10 @@ class Row:
 
         self.comment = Comment(photo["comment"])
 
+        self.rating = Stars(photo["rating"])
+
         self.cells = [Cell(w) for w in (self.author, self.title, self.subject, self.date,
-                                        self.comment)]
+                                        self.comment, self.rating)]
         # these signals come only from the user; the ones below also from the app
         for field, combo in (("author", self.author), ("title", self.title),
                              ("subject", self.subject)):
@@ -166,6 +244,7 @@ class Row:
         self.subject.currentTextChanged.connect(self.refresh)
         self.title.currentTextChanged.connect(self.title_edited)
         self.date.editingFinished.connect(self.date_edited)
+        self.rating.picked.connect(lambda: self.choose("rating"))
 
     def day_sites(self):
         return self.window.data["sites"].get(core.parse_date(self.date.text()), [])
@@ -200,7 +279,7 @@ class Row:
     def values(self):
         return (self.author.currentText(), self.title.currentText().strip(),
                 self.subject.currentText(), core.parse_date(self.date.text()) or "",
-                core.lines_of(self.comment.toPlainText()))
+                core.lines_of(self.comment.toPlainText()), self.rating.value())
 
     def bad_date(self):
         text = self.date.text().strip()
@@ -222,7 +301,7 @@ class Row:
         Outline what Save would do to each field: nothing (none), write the
         app's value (amber) or the user's (green). Red is for things to check.
         """
-        author, title, subject, date, comment = self.cells
+        author, title, subject, date, comment, rating = self.cells
         now = self.photo
         changing = core.changed_fields(core.changes(now, *self.window.written(self)))
 
@@ -290,6 +369,10 @@ class Row:
         elif before and not typed:
             note = "empty: old one is kept"
         comment.mark(colour("comment"), note, f"In photo: {before}" if before and typed != before else "")
+        note = ""
+        if "rating" in changing:
+            note = "was " + ("★" * now["rating"] or "not rated")
+        rating.mark(colour("rating"), note)
         self.window.update_status()
 
 
@@ -315,7 +398,7 @@ class Window(QMainWindow):
 
         self.table = QTableWidget(0, len(WIDTHS))
         self.table.setHorizontalHeaderLabels(
-            ["", "Filename", "Author", "Title (site)", "Subject", "Date", "Comments", ""])
+            ["", "Filename", "Author", "Title (site)", "Subject", "Date", "Comments", "Rating", ""])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -376,7 +459,7 @@ class Window(QMainWindow):
         layout.addLayout(bottom)
         self.setCentralWidget(body)
         self.setMinimumWidth(980)
-        self.resize(1180, 260)
+        self.resize(1200, 260)
 
         self.thumb_timer = QTimer(self)
         self.thumb_timer.timeout.connect(self.next_thumbnail)
@@ -505,7 +588,8 @@ class Window(QMainWindow):
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.table.setItem(at, column, item)
         row.refresh()               # before the cells are in the table: much quicker
-        for column, cell in zip((AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL),
+        for column, cell in zip((AUTHOR_COL, TITLE_COL, SUBJECT_COL, DATE_COL, COMMENT_COL,
+                                 RATING_COL),
                                 row.cells):
             self.table.setCellWidget(at, column, cell)
         self.table.setCellWidget(at, DELETE_COL, self.delete_button(row))
@@ -681,8 +765,8 @@ class Window(QMainWindow):
         QMessageBox.information(self, APP_NAME, message)
 
     def written(self, row):
-        author, title, subject, date, comment = row.values()
-        return self.data["authors"].get(author, ""), title, subject, date, comment
+        author, *others = row.values()
+        return (self.data["authors"].get(author, ""), *others)
 
     def reload(self, saved):
         """Show the saved rows as their files now are."""
@@ -706,11 +790,12 @@ def selftest():
         full = next(v for v in data["authors"].values() if ":" in v)
         photo = core.read_photos([path])[0]
         note = "ຄຳເຫັນ \\ one & <two>\nความเห็น $three @four &amp;"
-        core.save(path, core.changes(photo, full, "Tham Din", "Feature", "2026-12-03", note))
+        core.save(path, core.changes(photo, full, "Tham Din", "Feature", "2026-12-03", note, 4))
         now = core.read_photos([path])[0]
         assert (now["author"], now["title"], now["subject"], now["date"]) == \
             (full.strip(), "Tham Din", "Feature", "2026-12-03"), now
         assert now["comment"] == note, now["comment"]
+        assert now["rating"] == 4, now["rating"]
 
 
 def main():

@@ -82,6 +82,17 @@ class Writing(unittest.TestCase):
         self.assertEqual(core.changes(old, "", "", "", "", ""), {})
         self.assertEqual(core.argument("A", "<x&y>\nz"), "-A=&lt;x&amp;y&gt;&#xa;z")
 
+    def test_rating_is_written_only_when_changed(self):
+        written = core.changes(photo(), "", "", "", "", "", 3)
+        self.assertEqual(written, {"XMP-xmp:Rating": "3", "IFD0:Rating": "3",
+                                   "IFD0:RatingPercent": "50"})
+        self.assertEqual(core.changed_fields(written), {"rating"})
+        only_xmp = {"meta": {"XMP-xmp:Rating": 3}}
+        for unchanged in (None, 3):
+            self.assertEqual(core.changes(only_xmp, "", "", "", "", "", unchanged), {})
+        self.assertEqual(core.changes(only_xmp, "", "", "", "", "", 0)["XMP-xmp:Rating"], "0")
+        self.assertEqual(core.stars({"XMP-xmp:Rating": -1}), 0)
+
     def test_changed_fields(self):
         written = core.changes(photo(), "A", "", "People", "2026-12-04", "c")
         self.assertEqual(core.changed_fields(written), {"author", "subject", "date", "comment"})
