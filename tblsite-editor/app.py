@@ -39,7 +39,7 @@ def create_app(servers=None):
         MAX_CONTENT_LENGTH=1024 * 1024,
         INFO_TTL=300,           # seconds before looking again at what the database has
     )
-    app.jinja_env.globals["version"] = (HERE / "VERSION").read_text(encoding="utf-8").strip()
+    app.jinja_env.globals["app_version"] = (HERE / "VERSION").read_text(encoding="utf-8").strip()
     servers = servers or load_servers()
     form = json.loads((HERE / "form.json").read_text(encoding="utf-8"))
     all_fields = list(fields.walk(form["tabs"]))

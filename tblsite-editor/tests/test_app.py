@@ -66,6 +66,19 @@ def test_dates_and_timestamps_are_read_only():
     assert not fields.read_only(text, "text")
 
 
+def test_footer_keeps_the_app_version_on_pages_with_a_record_version():
+    from flask import render_template_string, session
+
+    from app import create_app
+
+    app = create_app([{"name": "x", "host": "localhost", "dbname": "x"}])
+    number = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+    with app.test_request_context("/"):
+        session["csrf"] = "x"
+        page = render_template_string('{% extends "base.html" %}', version="5254693")
+    assert f"tblsite-editor {number}</footer>" in page
+
+
 DBNAME = os.environ.get("TBLSITE_TEST_DB", "")
 needs_db = pytest.mark.skipif("test" not in DBNAME, reason="set TBLSITE_TEST_DB to a throwaway copy")
 
