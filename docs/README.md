@@ -7,6 +7,7 @@ passwords and keys do not belong here.
 | File | What it is | Where it is published |
 |------|------------|-----------------------|
 | [`mmap.html`](mmap.html) | Quick Links: one page listing the MMAP web sites, in Lao and English | <https://johnblowe.com/mmap.html>, short link <https://is.gd/mmap1> |
+| [`mmap-poster.docx`](mmap-poster.docx) | A4 wall poster: the Wi-Fi details, the short link and a screenshot of the Quick Links page. The password is left as `<password>`. | On the wall, printed from a PDF |
 
 ## mmap.html
 
@@ -31,3 +32,15 @@ Without the `chmod`, the site may answer "Forbidden".
 
 The short link cannot be changed: is.gd links are permanent. If the page moves,
 leave a redirect at `https://johnblowe.com/mmap.html`.
+
+## mmap-poster
+
+This repository is public, so the Wi-Fi password must not be committed. The Word
+file has `<password>` in its place, and git ignores `mmap-poster.pdf`, the copy
+to print, which has the real one.
+
+To make the PDF again: open the Word file, type the password over `<password>`,
+export it as `docs/mmap-poster.pdf`, and close the Word file without saving.
+Print at actual size (100%) on A4.
+
+The screenshot is a picture, so it needs replacing if `mmap.html` changes.

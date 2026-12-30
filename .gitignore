@@ -6,3 +6,6 @@ update_mmap.local
 
 # Python bytecode caches.
 __pycache__/
+
+# The wall poster to print: it has the Wi-Fi password on it.
+docs/mmap-poster.pdf
