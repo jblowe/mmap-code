@@ -357,6 +357,12 @@ def hover_text(path: str) -> str:
     return "&#10;".join(escape(line) for line in lines)
 
 
+def photo_order(path: str) -> tuple:
+    """Best rated first, then by file name. An unrated photo counts as no stars."""
+    stars = next((len(value) for label, value in PHOTO_METADATA.get(path, []) if label == "Rating"), 0)
+    return -stars, get_filename(path).lower(), path
+
+
 def build_image_url(path: str) -> str:
     if not path:
         return ""
@@ -528,16 +534,13 @@ def render_images_column(row: dict) -> str:
 
     for type_label, field_name in IMAGE_TYPES:
         raw = (row.get(field_name) or "").strip()
-        thumbs = get_thumb_list(raw)
+        thumbs = sorted(get_thumb_list(raw), key=photo_order)    # the first four are shown
         if not thumbs:
             continue
 
         # Build per-image thumb/full pairs for popup and linking
-        filename_field = f"{type_label}_FILENAME_ss"
-        files = get_thumb_list((row.get(filename_field) or "").strip())
         items = []
-        for i, t in enumerate(thumbs):
-            full_path = files[i] if i < len(files) and files[i] else t
+        for t in thumbs:
             items.append({
                 "thumb": build_image_url(t),
                 "full": build_image_url(t),
