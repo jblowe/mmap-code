@@ -103,12 +103,20 @@ It writes what it did, or would do, to `apply-report.csv`. Tests:
 `python3 -m unittest test_apply_metadata`.
 
 **Status, 2026-12-30:** one folder, `2005_03_18 Ban Sang Hai - near` (87 photos),
-has been written. The rest has not.
+was written first; the run for the rest (`--all --write`) was then started.
 
 #### Input
 
-`../legacy-photo-analysis/review-metadata.csv`, one row per photo, reviewed by
-hand. How it is made is in `../legacy-photo-analysis/README.md`.
+`review-metadata.csv`, one row per photo, reviewed by hand. It and the analysis
+that produced it are kept outside this repository, so give the script the path to
+your copy.
+
+The analysis compared the photos in `originals/` with an earlier copy of them on
+an external drive, matching on file name, size, date taken and camera (a name
+alone is never enough). About 10,900 of 11,650 files had a copy there, which
+helped show who had taken them. The review file has 4,823 rows, 4,129 of them
+with an Author. Where only the camera could be told, the Author is a camera name
+such as `MMAP_A_2005` (2,506 rows).
 
 | Column | Meaning |
 |---|---|
