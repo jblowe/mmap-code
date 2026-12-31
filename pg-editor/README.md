@@ -41,6 +41,18 @@ tables or columns change, press Introspect**, or pages of the changed tables sho
 a database error. Introspect overwrites the file, including column labels you
 edited by hand. Tab-delimited files are also accepted.
 
+## Listing a database's tables
+
+`db_introspect.py` is a separate command-line tool, not used by the app. It prints
+each table with its column and row counts, then every column, as tab-separated
+text:
+
+```bash
+python db_introspect.py "postgresql://USER@localhost:5432/mmap" > mmap-schema.tsv
+```
+
+Keep the password out of the command line: put it in `~/.pgpass`.
+
 ## Notes
 
 - Schema is `public` (`DEFAULT_SCHEMA` in `config.py`). Set `ALLOW_DELETES` there
