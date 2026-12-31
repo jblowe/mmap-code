@@ -103,7 +103,11 @@ It writes what it did, or would do, to `apply-report.csv`. Tests:
 `python3 -m unittest test_apply_metadata`.
 
 **Status, 2026-12-30:** one folder, `2005_03_18 Ban Sang Hai - near` (87 photos),
-was written first; the run for the rest (`--all --write`) was then started.
+was written first, then the rest: 3,988 photos in all, synced to `originals/`
+and checked. Three folders being edited at the time were left: `2009_02_11 Ban
+Don Kang west 1`, `2009_02_13 Ban Don Kang South` and `2009_02_14 Ban Don Kang
+west 2`. Before writing them, sync, re-read `originals/` and rebuild the review
+file.
 
 #### Input
 
