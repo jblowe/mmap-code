@@ -166,7 +166,7 @@ function showImgPopupB64(title, itemsB64){
     const full = esc(it.full);
     const thumb = esc(it.thumb);
     const t = esc(it.title||"");
-    const rows = [["File", it.title]].concat(it.meta||[]);
+    const rows = [["Image Name", it.title]].concat(it.meta||[]);
     const hover = rows.map((r,i)=> i ? esc(r[0]+": "+r[1]) : t).join("&#10;").replace(/'/g,"&#39;");
     h += "<div><a href='"+full+"' target='_blank'><img src='"+thumb+"' title='"+hover+"'></a><table>";
     for(const r of rows){ h += "<tr><th>"+esc(r[0])+"</th><td>"+esc(r[1])+"</td></tr>"; }
@@ -296,11 +296,12 @@ def meta_value(value: str) -> str:
 PHOTO_METADATA: Dict[str, list] = {}   # {image path: [[label, value], ...]}
 # what photo-tagger and the cameras write; the first tag with a value wins
 PHOTO_TAGS = (
+    # shown in this order, after the file name and before the rating, camera and GPS
     ("Title", ("IFD0:XPTitle", "XMP-dc:Title")),
     ("Subject", ("IFD0:XPSubject",)),
     ("Author", ("IFD0:XPAuthor", "IFD0:Artist", "XMP-dc:Creator")),
-    ("Date taken", ("ExifIFD:DateTimeOriginal", "XMP-exif:DateTimeOriginal")),
     ("Comment", ("IFD0:XPComment", "ExifIFD:UserComment", "XMP-dc:Description")),
+    ("Date taken", ("ExifIFD:DateTimeOriginal", "XMP-exif:DateTimeOriginal")),
 )
 
 
@@ -320,11 +321,11 @@ def photo_fields(tags: dict) -> list:
     for pair in fields:
         if pair[0] == "Date taken":     # 2026:12:03 09:16:17 -> 2026-12-03 09:16
             pair[1] = re.sub(r"^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d).*", r"\1-\2-\3 \4", pair[1])
-    # photo-tagger's 1 to 5 stars; 0 (none) and -1 (rejected) are not shown.
-    # Emoji stars: a tooltip is plain text, and these are gold by themselves.
+    # photo-tagger's 1 to 5 stars, out of five; unrated (or -1, rejected) is all
+    # empty. A tooltip is plain text, and the emoji star is gold by itself.
     rating = next((text(t) for t in RATING_TAGS if text(t)), "")
-    if rating in ("1", "2", "3", "4", "5"):
-        fields.insert(0, ["Rating", "\u2b50" * int(rating)])
+    stars = int(rating) if rating in ("1", "2", "3", "4", "5") else 0
+    fields.append(["Rating", "\u2b50" * stars + "\u2606" * (5 - stars)])
     make, model = text("IFD0:Make"), text("IFD0:Model")
     if make or model:
         fields.append(["Camera", model if model.lower().startswith(make.lower()) else f"{make} {model}".strip()])
@@ -359,7 +360,7 @@ def hover_text(path: str) -> str:
 
 def photo_order(path: str) -> tuple:
     """Best rated first, then by file name. An unrated photo counts as no stars."""
-    stars = next((len(value) for label, value in PHOTO_METADATA.get(path, []) if label == "Rating"), 0)
+    stars = next((value.count("\u2b50") for label, value in PHOTO_METADATA.get(path, []) if label == "Rating"), 0)
     return -stars, get_filename(path).lower(), path
 
 
