@@ -171,7 +171,8 @@ def text_table(headers, rows):
     for i in columns:
         if numeric[i]:
             widths[i] = max([width(w) for w in headers[i].split()] + [width(r[i]) for r in rows])
-    room = WIDTH - 2 - 2 * (len(headers) - 1)
+    gap = " " * (1 if len(headers) > 7 else 2)     # many columns: close them up
+    room = WIDTH - 2 - len(gap) * (len(headers) - 1)
     while sum(widths) > room:
         wide = [i for i in columns if not numeric[i] and widths[i] > 8]
         if not wide:
@@ -184,7 +185,7 @@ def text_table(headers, rows):
             parts = [c[n] if n < len(c) else "" for c in cells]
             parts = [" " * (w - width(c)) + c if num else c + " " * (w - width(c))
                      for c, w, num in zip(parts, widths, numeric)]
-            yield ("  " + "  ".join(parts)).rstrip()
+            yield ("  " + gap.join(parts)).rstrip()
 
     yield from lines(headers)
     yield from lines(["-" * w for w in widths])

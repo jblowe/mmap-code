@@ -94,6 +94,15 @@ class Inventory(unittest.TestCase):
         self.assertLessEqual(max(map(vd.width, text.splitlines())), vd.WIDTH)
         self.assertIn("1,234", text)
 
+    def test_many_columns_keep_names_whole(self):
+        import validate_database as vd
+        headers = ["User", "Files", "Photos", "Author", "Title", "Subject", "Date",
+                   "Tagged", "Not tagged", "Complete"]
+        lines = list(vd.text_table(headers, [["Sengphone", "239", "239", "238", "238", "196",
+                                              "239", "238", "1", "116"]]))
+        self.assertLessEqual(max(map(vd.width, lines)), vd.WIDTH)
+        self.assertTrue(any("Sengphone" in line for line in lines))
+
 
 class UserFolders(unittest.TestCase):
     def test_the_level_above_the_user_is_ignored(self):
