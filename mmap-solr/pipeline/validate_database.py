@@ -86,6 +86,10 @@ class Section:
         self.blocks.append(("names", title, list(names)))
 
 
+# heads the table of counts when the overview goes ahead of it
+FINDINGS = "DISCREPANCIES NOTED IN DATABASE AND IN PHOTOS"
+
+
 def markdown(header, sections, overview=()):
     def cell(value):
         return value.replace("|", "\\|")
@@ -114,7 +118,7 @@ def markdown(header, sections, overview=()):
     for s in overview:
         out.extend(["", f"## {s.title}"])
         blocks(s)
-    out += ["", "## Summary of findings" if overview else "## Summary", ""]
+    out += ["", f"## {FINDINGS}" if overview else "## Summary", ""]
     out += table(["Check", "Finding", "Count"], summary_rows(sections))
     for s in sections:
         out += ["", f"## {s.number}. {s.title}"]
@@ -122,51 +126,97 @@ def markdown(header, sections, overview=()):
     return "\n".join(out) + "\n"
 
 
+# characters on a line of validation.txt: A4 portrait in 10 pt Courier, 2 cm margins
+WIDTH = 80
+
+
+def width(text):
+    """Columns the text takes: Lao and Thai marks sit above or below a letter."""
+    return sum(unicodedata.category(c) not in ("Mn", "Me", "Cf") for c in text)
+
+
+def wrap(text, limit, indent=""):
+    """Lines no wider than limit; a word too long for a line is broken."""
+    lines, line = [], ""
+    for word in text.split():
+        joined = f"{line} {word}" if line else word
+        if width((indent if lines else "") + joined) <= limit:
+            line = joined
+            continue
+        if line:
+            lines.append(line)
+            line = ""
+        room = limit - (len(indent) if lines else 0)
+        while width(word) > room:
+            cut = room
+            while cut < len(word) and width(word[:cut + 1]) <= room:
+                cut += 1
+            # at a / or _ when there is one, as in a path
+            at = max(word.rfind(c, 0, cut) for c in "/_") + 1
+            cut = at if at > cut // 2 else cut
+            lines.append(word[:cut])
+            word = word[cut:]
+            room = limit - len(indent)
+        line = word
+    lines.append(line)
+    return lines[:1] + [indent + extra for extra in lines[1:]]
+
+
+def text_table(headers, rows):
+    """The table within WIDTH: the widest columns are wrapped, numbers never."""
+    columns = range(len(headers))
+    numeric = [all(re.fullmatch(r"[\d,]*%?", r[i]) for r in rows) for i in columns]
+    widths = [max(width(r[i]) for r in [headers] + rows) for i in columns]
+    # a number column is as wide as its numbers or the longest word of its heading
+    for i in columns:
+        if numeric[i]:
+            widths[i] = max([width(w) for w in headers[i].split()] + [width(r[i]) for r in rows])
+    room = WIDTH - 2 - 2 * (len(headers) - 1)
+    while sum(widths) > room:
+        wide = [i for i in columns if not numeric[i] and widths[i] > 8]
+        if not wide:
+            break
+        widths[max(wide, key=widths.__getitem__)] -= 1
+
+    def lines(row):
+        cells = [wrap(c, w) for c, w in zip(row, widths)]
+        for n in range(max(map(len, cells))):
+            parts = [c[n] if n < len(c) else "" for c in cells]
+            parts = [" " * (w - width(c)) + c if num else c + " " * (w - width(c))
+                     for c, w, num in zip(parts, widths, numeric)]
+            yield ("  " + "  ".join(parts)).rstrip()
+
+    yield from lines(headers)
+    yield from lines(["-" * w for w in widths])
+    for row in rows:
+        yield from lines(row)
+
+
 def plain_text(header, sections, overview=()):
-    def table(headers, rows):
-        widths = [max(len(r[i]) for r in [headers] + rows) for i in range(len(headers))]
-        numeric = [all(r[i].replace(",", "").isdigit() for r in rows) for i in range(len(headers))]
-
-        def line(row):
-            cells = [c.rjust(w) if n else c.ljust(w) for c, w, n in zip(row, widths, numeric)]
-            return ("  " + "  ".join(cells)).rstrip()
-
-        # a long last column is wrapped under itself
-        indent = 2 + sum(widths[:-1]) + 2 * (len(widths) - 1)
-        if indent + widths[-1] > 120 and indent < 100:
-            widths[-1] = max(120 - indent, 30)
-        yield line(headers)
-        yield line(["-" * w for w in widths])
-        for row in rows:
-            parts = textwrap.wrap(row[-1], widths[-1], break_on_hyphens=False) or [""]
-            if len(row[-1]) <= widths[-1]:
-                parts = [row[-1]]
-            yield line(row[:-1] + parts[:1])
-            for part in parts[1:]:
-                yield " " * indent + part
-
-    out = [header[0], "=" * len(header[0])] + header[1:]
+    out = [header[0], "=" * len(header[0])]
+    for line in header[1:]:
+        out.extend(wrap(line, WIDTH, "  "))
 
     def section(title, s):
-        out.extend(["", "", title, "-" * len(title)])
+        out.extend(["", "", *wrap(title, WIDTH), "-" * min(len(title), WIDTH)])
         for block in s.blocks:
             out.append("")
             if block[0] == "note":
-                out.extend(textwrap.wrap(block[1], 90))
+                out.extend(wrap(block[1], WIDTH))
             elif block[0] == "table":
                 _, heading, headers, rows = block
-                out.append(f"{heading} ({len(rows)})")
-                out.extend(table(headers, rows) if rows else ["  None."])
+                out.extend(wrap(f"{heading} ({len(rows)})", WIDTH))
+                out.extend(text_table(headers, rows) if rows else ["  None."])
             else:
                 _, heading, names = block
-                out.append(f"{heading} ({len(names)})")
-                out.extend(textwrap.wrap(", ".join(names) or "None.", 90, initial_indent="  ",
-                                         subsequent_indent="  ", break_on_hyphens=False))
+                out.extend(wrap(f"{heading} ({len(names)})", WIDTH))
+                out.extend("  " + line for line in wrap(", ".join(names) or "None.", WIDTH - 2))
 
     for s in overview:
         section(s.title.upper(), s)
-    out += ["", "", "SUMMARY OF FINDINGS" if overview else "SUMMARY", "-" * (19 if overview else 7)]
-    out += table(["Check", "Finding", "Count"], summary_rows(sections))
+    heading = FINDINGS if overview else "SUMMARY"
+    out += ["", "", heading, "-" * len(heading)]
+    out.extend(text_table(["Check", "Finding", "Count"], summary_rows(sections)))
     for s in sections:
         section(f"{s.number}. {s.title.upper()}", s)
     return "\n".join(out) + "\n"
@@ -314,10 +364,7 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
     photos = {k: {p: r for p, r in found.items() if "other" not in r} for k, found in records.items()}
     users, originals = photos.get("users", {}), photos.get("originals", {})
     images = [p for p in derivatives if is_image(p)]
-    visits = defaultdict(set)           # site name -> Site_Date
-    for r in sites:
-        if not blank(r["name"]):
-            visits[nfc(" ".join(str(r["name"]).split()))].add(str(day_of(r["date"]) or ""))
+    names = {nfc(" ".join(str(r["name"]).split())) for r in sites if not blank(r["name"])}
 
     def of(n, total):
         return [f"{n:,}", f"{total:,}", f"{100 * n // total}%" if total else ""]
@@ -360,17 +407,14 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
         metas = [r["meta"] for r in found.values()]
         for label, field, good in (
                 ("author is in the list", "author", lambda m: author_known(m["author"], authors)),
-                ("title names a site", "title", lambda m: m["title"] in visits),
+                ("title names a site", "title", lambda m: m["title"] in names),
                 ("subject is in the list", "subject", lambda m: subject_label(m["subject"]))):
             have = [m for m in metas if m[field]]
             rows.append([f"{key}/ photos whose {label}", *of(sum(bool(good(m)) for m in have), len(have))])
-        have = [m for m in metas if m["date"] and visits.get(m["title"], set()) - {""}]
-        rows.append([f"{key}/ photos dated on the site visit",
-                     *of(sum(m["date"] in visits[m["title"]] for m in have), len(have))])
     if originals:
         folders = [SITE_FOLDER.match(f) for f in {p.split("/")[0] for p in records["originals"] if "/" in p}]
         rows.append(["originals/ site folders naming a site",
-                     *of(sum(bool(m) and m.group(4).strip() in visits for m in folders), len(folders))])
+                     *of(sum(bool(m) and m.group(4).strip() in names for m in folders), len(folders))])
         pairs, missing, _ = match_originals(records["originals"], derivatives)
         made = len(set(pairs.values()))
         rows.append(["originals/ images with a derivative", *of(made, made + len(missing))])
@@ -404,7 +448,8 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
     who = Section("", "Authors, subjects and sites in use")
     counts = used("author")
     who.table("Authors", ["Author, as written", "users/", "originals/", "In the list"],
-              [[v, *numbers(v, counts), "yes" if author_known(v, authors) else "no"] for v in by_use(counts)]
+              [[v, *numbers(v, counts), "yes" if author_known(v, authors) else "no"]
+               for v in sorted(by_use(counts), key=lambda v: (v.casefold(), v))]
               + ([["(no author)", *numbers("", counts), ""]] if any(c[""] for c in counts.values()) else []))
     counts = used("subject")
     types = Counter(parts[1] for _, _, parts in pipeline_view(derivatives) if len(parts) > 2)
@@ -419,7 +464,7 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
     for _, folder, _ in pipeline_view(derivatives):
         match = SITE_FOLDER.match(folder)
         folders[match.group(4).strip() if match else folder.split("/")[-1].strip()] += 1
-    rows = [[v, *numbers(v, counts), f"{folders[v]:,}"] for v in sorted(visits)
+    rows = [[v, *numbers(v, counts), f"{folders[v]:,}"] for v in sorted(names)
             if folders[v] or any(c[v] for c in counts.values())]
     who.table("Sites with photos", ["Site_Name", "users/ (by title)", "originals/ (by title)",
                                     "derivatives/ (by folder)"], rows)

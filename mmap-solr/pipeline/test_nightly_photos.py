@@ -69,7 +69,7 @@ class Inventory(unittest.TestCase):
                                     {"tblLaoBags": [("Tham Din", 3), ("Elsewhere", 1)]},
                                     records, derivatives, AUTHORS)
         report = vd.markdown(["Report"], [vd.Section(1, "Findings")], overview)
-        self.assertLess(report.index("## What matched"), report.index("## Summary of findings"))
+        self.assertLess(report.index("## What matched"), report.index("## DISCREPANCIES NOTED IN DATABASE AND IN PHOTOS"))
         for row in ("| originals/ photos whose author is in the list | 1 | 2 | 50% |",
                     "| tblLaoBags: rows whose Site_Name is in tblSite | 3 | 4 | 75% |",
                     "| Villages with a site | 1 | 2 | 50% |",
@@ -79,6 +79,20 @@ class Inventory(unittest.TestCase):
                     "| Tham Din | 1 | 2 | 1 |"):
             self.assertIn(row, report)
         self.assertIn("WHAT MATCHED", vd.plain_text(["Report"], [], overview))
+        self.assertNotIn("site visit", report)
+        authors = report[report.index("### Authors"):report.index("### Subjects")]
+        self.assertLess(authors.index("| Joyce White |"), authors.index("| Nobody |"))
+
+    def test_text_report_fits_a4(self):
+        import validate_database as vd
+        s = vd.Section(1, "A long section title " * 6)
+        s.table("Table", ["Photo", "Author", "Photos"],
+                [["users/" + "Folder_name/" * 12 + "a.jpg",
+                  "Souliya Bounxaythip : ສຸລິຍາ ບຸນໄຊທິບ : สุลิยา บุนไซทิบ " * 2, "1,234"]])
+        s.names("Names", ["Tham Din"] * 40)
+        text = vd.plain_text(["Report", "Photo folders: /" + "x" * 120], [s])
+        self.assertLessEqual(max(map(vd.width, text.splitlines())), vd.WIDTH)
+        self.assertIn("1,234", text)
 
 
 class UserFolders(unittest.TestCase):

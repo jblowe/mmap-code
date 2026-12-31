@@ -438,12 +438,6 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
                 [[v, len(p), suggest(v) if suggest else p[0]] for v, p in sorted(found.items())])
         s.count(title, len(found))
 
-    dates = [["users/" + p, r["meta"]["title"], r["meta"]["date"], sites[r["meta"]["title"]]]
-             for p, r in sorted(users.items())
-             if "date differs from Site_Date" in status.get(p, [])]
-    limited(s, "Photo date differs from the site visit (not copied)",
-            ["Photo", "Site", "Photo date", "Site_Date"], dates)
-
     disagree = []
     for path, record in sorted(originals.items()):
         if "other" in record:
@@ -473,7 +467,6 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
     limited(s, "Photos the Site Catalog cannot show (HEIC)", ["Photo"], [[p] for p in sorted(hidden)])
 
     s.count("Folders matching no site", len(no_site))
-    s.count("Photos dated differently from the visit", len(dates))
     s.count("Metadata disagreeing with the folder", len(disagree))
     s.count("Pictures with conflicting metadata", len(conflicts))
     s.count("Changed directly in sites/", len(changed))
