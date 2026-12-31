@@ -27,6 +27,11 @@ class Matching(unittest.TestCase):
         self.assertEqual(core.guess_author("Souliya Bpounxaythip", AUTHORS), "SOULIYA")
         self.assertFalse(core.author_agrees("Souliya Bpounxaythip", "SOULIYA", AUTHORS["SOULIYA"]))
 
+    def test_a_camera_is_only_matched_exactly(self):
+        cameras = {"MMAP_F_2010": "MMAP_F_2010"}
+        self.assertEqual(core.guess_author("MMAP_F_2010", cameras), "MMAP_F_2010")
+        self.assertEqual(core.guess_author("MMAP_G_2010", cameras), "")
+
     def test_unknown_author_is_not_guessed(self):
         self.assertEqual(core.guess_author("Chanty Manyphong", AUTHORS), "")
 

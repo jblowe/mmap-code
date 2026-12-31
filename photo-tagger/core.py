@@ -131,7 +131,9 @@ def guess_author(existing, authors):
             return key
     words = existing.split()
     first = words[0].strip(":").upper() if words else ""
-    close = difflib.get_close_matches(first, authors, 1, 0.8)
+    # cameras (MMAP_A_2005) differ by a character, so a near miss is another camera
+    people = [k for k in authors if not any(c.isdigit() for c in k)]
+    close = difflib.get_close_matches(first, people, 1, 0.8)
     return close[0] if close else ""
 
 
