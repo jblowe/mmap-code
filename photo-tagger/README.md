@@ -5,7 +5,9 @@ Title (site), Subject, Date, Comments and Rating into photos.
 
 #### Using it
 
-Drop photos or folders on the window (or on the desktop shortcut). A large folder
+Drop photos or folders on the window (or on the desktop shortcut), or use
+**Choose folder…** (everything in it, subfolders too) or **Choose photos…**
+(Ctrl- or Shift-click for several). A large folder
 shows a progress bar; **Stop** keeps what has loaded so far. Check the table, then
 press **Save**.
 

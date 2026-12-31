@@ -391,10 +391,14 @@ class Window(QMainWindow):
         self.rows, self.thumbs = [], []
         self.loading = False
 
-        self.drop = QPushButton("Drop photos or folders here, or click to browse")
+        self.drop = QLabel("Drop photos or folders here", alignment=Qt.AlignCenter)
         self.drop.setMinimumHeight(52)
         self.drop.setStyleSheet("border: 1px dashed gray; border-radius: 6px;")
-        self.drop.clicked.connect(self.browse)
+        # two buttons: a Windows file dialog picks files or a folder, never both
+        self.choose_folder = QPushButton("Choose folder…")
+        self.choose_folder.clicked.connect(self.browse_folder)
+        self.choose_photos = QPushButton("Choose photos…")
+        self.choose_photos.clicked.connect(self.browse_photos)
 
         self.table = QTableWidget(0, len(WIDTHS))
         self.table.setHorizontalHeaderLabels(
@@ -453,7 +457,13 @@ class Window(QMainWindow):
 
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.addWidget(self.drop)
+        top = QHBoxLayout()
+        top.addWidget(self.drop, 1)
+        for button in (self.choose_folder, self.choose_photos):
+            button.setAutoDefault(False)
+            button.setMinimumHeight(52)
+            top.addWidget(button)
+        layout.addLayout(top)
         layout.addWidget(self.above)
         layout.addWidget(self.table, 1)
         layout.addLayout(bottom)
@@ -505,7 +515,16 @@ class Window(QMainWindow):
         # let the drag finish before any message box opens
         QTimer.singleShot(0, lambda: self.add(paths))
 
-    def browse(self):
+    def browse_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Choose a folder of photos")
+        if not folder:
+            return
+        if not core.find_images([folder]):
+            QMessageBox.information(self, APP_NAME, f"There are no photos in\n{folder}")
+            return
+        self.add([folder])
+
+    def browse_photos(self):
         pattern = " ".join("*" + s for s in sorted(core.IMAGE_SUFFIXES))
         paths, _ = QFileDialog.getOpenFileNames(self, "Choose photos", "", f"Photos ({pattern})")
         self.add(paths)
