@@ -57,8 +57,12 @@ by site name alone. Misspelled subjects are corrected in the folder name only.
 #### Names
 
 `mmap-names.txt` has one full name per line. The first word must be the name of
-the photographer's folder (case does not matter). `python3 names_to_toml.py`
-rewrites `mmap-names.toml` from it.
+the photographer's folder (case does not matter).
+
+**`mmap-names.toml` is now edited by hand**, with headings for staff, past
+authors, legacy names and cameras. Add a name to both files. The `.txt` is what
+`process_photos.py` reads; the `.toml` is what the nightly run, `photo-tagger`
+and `apply_metadata.py` read. `names_to_toml.py` refuses to overwrite it.
 
 #### Adding photos later
 
@@ -73,3 +77,87 @@ gets `_2`.
 ```bash
 python3 -m unittest
 ```
+
+### Backfilling metadata on photos already in `sites/`
+
+A one-time job: add Author, Title and Subject to the older photos in Box
+`MMAP-Laos/SitePhotos/sites/`. It is separate from `process_photos.py` (which
+files new downloads) and from the nightly run (`../mmap-solr/nightly_photos.sh`).
+
+`apply_metadata.py` does it. Without `--write` it only reports, and changes
+nothing:
+
+```bash
+python3 apply_metadata.py review-metadata.csv
+```
+
+```bash
+python3 apply_metadata.py review-metadata.csv --folder "2005_03_18 Ban Sang Hai - near" --write
+```
+
+```bash
+python3 apply_metadata.py review-metadata.csv --all --write
+```
+
+It writes what it did, or would do, to `apply-report.csv`. Tests:
+`python3 -m unittest test_apply_metadata`.
+
+**Status, 2026-12-30:** one folder, `2005_03_18 Ban Sang Hai - near` (87 photos),
+has been written. The rest has not.
+
+#### Input
+
+`../legacy-photo-analysis/review-metadata.csv`, one row per photo, reviewed by
+hand. How it is made is in `../legacy-photo-analysis/README.md`.
+
+| Column | Meaning |
+|---|---|
+| `original_path` | the photo, below `sites/` |
+| `author`, `title`, `subject` | what to write; blank means leave it alone |
+| `author_now`, `title_now`, `subject_now` | what the photo had when the file was made |
+
+A blank field in a photo is filled. A value already there is replaced only if
+the row gives a new one and the photo still has the value shown in `*_now`.
+Every `author` must be a name in `mmap-names.toml`, or the run stops.
+
+| Field | Tags written |
+|---|---|
+| Author | XPAuthor, Artist, XMP Creator |
+| Title | XPTitle, XMP Title |
+| Subject | XPSubject |
+
+#### How it runs
+
+On EC2, a batch of site folders at a time:
+
+1. Compare Box `sites/` with `originals/`, and choose the folders to leave out.
+2. Copy the batch from Box to a staging folder.
+3. Write the tags with ExifTool, keeping the file date, and check that the image
+   data is unchanged.
+4. Upload to Box. The versions replaced go to `SitePhotos-replaced/<run>/`.
+5. The nightly run copies the changes to `originals/` and rebuilds
+   `mmap-solr/site_report.html` on EC2. It does not publish it: the published
+   Site Catalog changes only when that file is copied over
+   `/var/www/html/site_catalog.html`.
+
+Start with one site folder and check it in the catalog before doing the rest.
+
+#### Leaving people's edits alone
+
+People keep working in Box while this runs, so:
+
+- A site folder is skipped entirely if anything in it was added, changed, moved
+  or removed since the last nightly run.
+- `--skip "<site folder>"` leaves out a folder someone says they are working on,
+  even if nothing has changed there yet.
+- Tags are read from the current Box copy, not from the review file.
+- Before every 20 files uploaded, the folder is listed again. If anything in it
+  has changed, the rest of that folder is left.
+- Skipped files are listed. Running again later picks them up.
+
+Two cases it cannot prevent. A change saved in the moment between the last check
+and the upload is replaced (the person's version is in `SitePhotos-replaced/`).
+Someone who downloaded a photo before the run and uploads it afterwards replaces
+the tagged file; their change stands, and a later run fills the tags again.
+
+Do not run it across the nightly run, at 00:00 UTC (4 pm Pacific in winter).

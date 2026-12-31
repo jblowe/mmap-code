@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+GENERATED = "# generated from "
 
 
 def read_names(path):
@@ -31,9 +32,13 @@ def read_names(path):
 def main():
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "mmap-names.txt"
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else source.with_suffix(".toml")
+    # a .toml without the "generated" heading has been edited by hand: leave it
+    if target.exists() and not target.read_text(encoding="utf-8-sig").startswith(GENERATED):
+        sys.exit(f"ERROR: {target} was edited by hand, so it is not rewritten. "
+                 "Add names to it, and to the .txt, yourself.")
     names = read_names(source)
     # a JSON string is also a valid TOML basic string
-    lines = [f"# generated from {source.name} by names_to_toml.py; edit that file instead"]
+    lines = [f"{GENERATED}{source.name} by names_to_toml.py; edit that file instead"]
     lines += [f"{json.dumps(k, ensure_ascii=False)} = {json.dumps(v, ensure_ascii=False)}"
               for k, v in names.items()]
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
