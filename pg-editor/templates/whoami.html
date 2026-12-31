@@ -14,13 +14,9 @@
   </div>
 </div>
 
-{% if schema_info %}
 <div class="alert alert-secondary">
-  Schema <code>{{ schema_info.get('schema') }}</code>:
-  <strong>{{ schema_info.get('table_count', 0) }}</strong> tables
-  ({% if schema_info.get('source') == 'crosswalk' %}loaded from crosswalk file{% else %}introspected{% endif %}).<br>
-  Crosswalk file: <code>{{ schema_info.get('path') }}</code>
+  Schema <code>{{ schema }}</code>: <strong>{{ table_count }}</strong> tables.<br>
+  Crosswalk file: <code>{{ path }}</code>
 </div>
-{% endif %}
 
 {% endblock %}

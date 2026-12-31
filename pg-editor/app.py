@@ -1,184 +1,233 @@
+"""pg-editor: view and edit the tables of a Postgres database in a browser."""
 from __future__ import annotations
+
 import json
-from datetime import timedelta
+import os
+import secrets
+import threading
+import time
+from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from flask import (
-    Flask, abort, flash, redirect, render_template, request, session, url_for
+    Flask, Request, abort, flash, g, redirect, render_template, request, session, url_for
 )
-from flask_session import Session
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 import config as cfg
 from crosswalk import ColumnMeta, load_crosswalk, save_crosswalk
 from introspect import load_schema
-from db import DbCreds, get_engine, make_db_url, test_connection
-from forms import input_type_for_pg, normalize_value_for_db
+from db import get_engine, identify, make_db_url
+from forms import (
+    changed_values, display_value, input_type_for_pg, is_long_text
+)
 
 PK_NAME = "Record_No"
+HERE = Path(__file__).resolve().parent
+IDLE_LIMIT = 8 * 3600               # a sign-in unused this long ends
+TRIES, TRY_WINDOW = 10, 15 * 60     # failed sign-ins allowed per user and server
+MAX_PICK = 2000                     # longest record list offered as a drop-down
+PER_PAGE_OPTIONS = [10, 25, 50, 100]
+FORM_LIMIT = 8 * 1024 * 1024        # a wide table's grid is a big form
+DEFAULT_SERVERS = [{"name": "This computer (mmap)", "host": "localhost", "port": 5432,
+                    "dbname": "mmap", "sslmode": "prefer"}]
 
-# Directory of this file, so the app works regardless of the current working
-# directory it was launched from.
-BASE_DIR = Path(__file__).resolve().parent
 
-def _resolve(path: str) -> Path:
-    """Resolve a (possibly relative) config path against the app directory."""
-    p = Path(path)
-    return p if p.is_absolute() else BASE_DIR / p
+class NotOneRow(Exception):
+    """A change would have touched no row, or several: nothing is committed."""
+
+
+class BigFormRequest(Request):
+    max_form_memory_size = FORM_LIMIT
+    max_form_parts = 100_000
+
+
+def qident(name: str) -> str:
+    """A safely quoted SQL identifier for Postgres."""
+    return '"' + (name or "").replace('"', '""') + '"'
+
 
 def _safe_name(s: str) -> str:
     """Sanitize a string for use in a filename."""
     return "".join(c if c.isalnum() or c in "-_" else "_" for c in (s or "")).strip("_") or "db"
 
-def crosswalk_path_for(dbname: str) -> Path:
-    """Per-database crosswalk file path, e.g. instance/crosswalks/crosswalk-mydb.csv."""
-    cw_dir = _resolve(getattr(cfg, "CROSSWALK_DIR", "instance/crosswalks"))
-    return cw_dir / f"crosswalk-{_safe_name(dbname)}.csv"
 
-def create_app() -> Flask:
-    app = Flask(__name__, instance_relative_config=True)
-    app.config["SECRET_KEY"] = getattr(cfg, "SECRET_KEY", "change-me")
-    app.config["SESSION_TYPE"] = "filesystem"
-    app.config["SESSION_FILE_DIR"] = str(BASE_DIR / "instance" / "flask_session")
-    app.config["SESSION_PERMANENT"] = False
-    # If a user checks "Remember me" on the login page, we set session.permanent=True.
-    # This controls how long the session cookie is kept by the browser.
-    app.permanent_session_lifetime = timedelta(days=int(getattr(cfg, "SESSION_LIFETIME_DAYS", 30)))
-    Session(app)
+def load_servers() -> List[Dict[str, Any]]:
+    path = Path(os.environ.get("PGEDITOR_SERVERS", HERE / "instance" / "servers.json"))
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else DEFAULT_SERVERS
 
-    # Schema metadata is no longer loaded from a static file at startup; it is
-    # built per database connection (from a crosswalk file or by introspection)
-    # and cached here, keyed by the connection URL.
-    app.config["SCHEMA_CACHE"] = {}
 
-    # Ensure config file exists
-    _resolve(getattr(cfg, "TABLE_CONFIG_FILE", "instance/table_config.json")).parent.mkdir(parents=True, exist_ok=True)
+def _assignments(changes: Dict[str, Any]) -> Tuple[List[str], Dict[str, Any]]:
+    """Bind names p0, p1...: a column name such as "Tm2 O3" cannot be one."""
+    names = [f"p{i}" for i in range(len(changes))]
+    return names, dict(zip(names, changes.values()))
+
+
+def create_app(servers=None, instance_dir=None) -> Flask:
+    app = Flask(__name__)
+    app.request_class = BigFormRequest
+    app.config.update(
+        SECRET_KEY=secrets.token_hex(32),
+        SESSION_COOKIE_NAME="pg_editor",
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("PGEDITOR_HTTPS") == "1",
+        MAX_CONTENT_LENGTH=FORM_LIMIT,
+    )
+    app.jinja_env.globals.update(
+        app_version=(HERE / "VERSION").read_text(encoding="utf-8").strip(),
+        show=display_value,
+        input_type_for_pg=input_type_for_pg,
+        is_long_text=is_long_text,
+    )
+    servers = servers or load_servers()
+    instance = Path(instance_dir or os.environ.get("PGEDITOR_INSTANCE", HERE / "instance"))
+    instance.mkdir(parents=True, exist_ok=True)
+    config_path = instance / "table_config.json"
+    config_lock = threading.Lock()
+    # passwords stay in this process's memory: run it as a single process
+    logins: Dict[str, Dict[str, Any]] = {}
+    failures: Dict[Tuple[int, str], List[float]] = {}
+
+    def schema() -> str:
+        return getattr(cfg, "DEFAULT_SCHEMA", "public")
+
+    def qtable(table: str) -> str:
+        return f"{qident(schema())}.{qident(table)}"
+
+    # ----- sign-ins -----------------------------------------------------------
+
+    def forget(login_id) -> None:
+        entry = logins.pop(login_id, None)
+        if entry:
+            entry["engine"].dispose()
+
+    def current_login():
+        now = time.time()
+        for login_id in [k for k, v in list(logins.items()) if now - v["seen"] > IDLE_LIMIT]:
+            forget(login_id)
+        entry = logins.get(session.get("login"))
+        if entry:
+            entry["seen"] = now
+        return entry
+
+    def to_login():
+        path = request.path
+        if request.method == "POST":
+            flash("Nothing was saved: this page had expired. Please do it again.", "warning")
+            path = url_for("tables")
+        else:
+            path = request.script_root + request.full_path.rstrip("?")
+        session["next"] = path      # kept by us, never taken from the request
+        return redirect(url_for("login"), 303)
+
+    def signed_in(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            g.login = current_login()
+            if not g.login:
+                return to_login()
+            return view(*args, **kwargs)
+        return wrapper
+
+    # ----- schema and column choices ------------------------------------------
+
+    def crosswalk_path() -> Path:
+        return instance / "crosswalks" / f"crosswalk-{_safe_name(g.login['dbname'])}.csv"
+
+    def introspect() -> Dict[str, List[ColumnMeta]]:
+        meta = load_schema(g.login["engine"], schema())
+        save_crosswalk(str(crosswalk_path()), meta, schema())
+        return meta
+
+    def tables_meta() -> Dict[str, List[ColumnMeta]]:
+        """From this database's crosswalk file, which is made if there is none."""
+        path = crosswalk_path()
+        return load_crosswalk(str(path)) if path.exists() else introspect()
+
+    def columns_of(table_name: str) -> List[ColumnMeta]:
+        meta = tables_meta()
+        if table_name not in meta:
+            abort(404)
+        return meta[table_name]
+
+    def editable_columns_of(table_name: str) -> List[ColumnMeta]:
+        columns = columns_of(table_name)
+        if PK_NAME not in [c.name for c in columns]:
+            abort(403, f"{table_name} has no {PK_NAME} column, so it cannot be edited here.")
+        return columns
+
+    def get_table_config() -> Dict[str, Any]:
+        try:
+            return json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def set_table_config(table_name: str, value: Dict[str, Any]) -> None:
+        with config_lock:
+            conf = get_table_config()
+            conf[table_name] = value
+            temp = config_path.with_suffix(".tmp")
+            temp.write_text(json.dumps(conf, indent=2, ensure_ascii=False), encoding="utf-8")
+            temp.replace(config_path)
+
+    def default_visibility(columns: List[ColumnMeta]) -> Tuple[List[str], List[str]]:
+        """View: the first 10 columns besides the key. Edit: all of them."""
+        non_pk = [c.name for c in columns if c.name != PK_NAME]
+        return non_pk[:10], non_pk
+
+    def visibility(table_name: str, columns: List[ColumnMeta]) -> Tuple[List[str], List[str]]:
+        """(view_cols, edit_cols), without the key or columns that have gone."""
+        default_view, default_edit = default_visibility(columns)
+        conf = get_table_config().get(table_name, {})
+        existing = {c.name for c in columns} - {PK_NAME}
+        view_cols = [c for c in (conf.get("view_cols") or default_view) if c in existing]
+        edit_cols = [c for c in (conf.get("edit_cols") or default_edit) if c in existing]
+        return view_cols, edit_cols
+
+    def chosen_edit_columns(table_name: str) -> List[ColumnMeta]:
+        columns = editable_columns_of(table_name)
+        _, edit_cols = visibility(table_name, columns)
+        return [c for c in columns if c.name in edit_cols]
+
+    # ----- requests -----------------------------------------------------------
+
+    @app.before_request
+    def check_csrf():
+        if request.method == "POST":
+            sent = request.form.get("csrf", "").encode()
+            if not sent or not secrets.compare_digest(sent, session.get("csrf", "").encode()):
+                return to_login()
 
     @app.context_processor
-    def inject_branding():
+    def common():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_hex(16)
+        entry = g.get("login") or logins.get(session.get("login"))
         return dict(
             APP_LOGO=getattr(cfg, "APP_LOGO", ""),
             APP_TITLE=getattr(cfg, "APP_TITLE", ""),
             BANNER_BG=getattr(cfg, "BANNER_BG", "#0d6efd"),
             BANNER_FG=getattr(cfg, "BANNER_FG", "#ffffff"),
             BANNER_ACCENT=getattr(cfg, "BANNER_ACCENT", "#60a5fa"),
-            logged_in=is_logged_in(),
+            csrf=session["csrf"],
+            logged_in=bool(entry),
+            signed_in_as=f"{entry['user']} on {entry['server']}" if entry else "",
+            PK_NAME=PK_NAME,
         )
 
-    def is_logged_in() -> bool:
-        return bool(session.get("db_url"))
+    @app.after_request
+    def headers(response):
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
 
-    def require_login():
-        if not is_logged_in():
-            flash("Please login with Postgres credentials first.", "warning")
-            return redirect(url_for("login", next=request.path))
-        return None
-
-    def get_table_config() -> Dict[str, Any]:
-        path = _resolve(getattr(cfg, "TABLE_CONFIG_FILE", "instance/table_config.json"))
-        if not path.exists():
-            return {}
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-
-    def save_table_config(conf: Dict[str, Any]) -> None:
-        path = _resolve(getattr(cfg, "TABLE_CONFIG_FILE", "instance/table_config.json"))
-        path.write_text(json.dumps(conf, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    def default_visibility_for_table(columns: List[ColumnMeta]) -> Tuple[List[str], List[str]]:
-        """Default visibility rules.
-
-        - View: only the first 10 non-PK columns
-        - Edit: all non-PK columns
-        """
-        non_pk = [c.name for c in columns if c.name != PK_NAME]
-        view_cols = non_pk[:10]
-        edit_cols = non_pk
-        return view_cols, edit_cols
-
-    def get_or_init_table_config(table_name: str, columns: List[ColumnMeta]) -> Tuple[Dict[str, Any], bool]:
-        """Return (conf, created).
-
-        If the table has never been configured, create a starter configuration
-        (View first 10 fields; Edit all fields) and persist it.
-        """
-        all_conf = get_table_config()
-        if table_name in all_conf and isinstance(all_conf.get(table_name), dict):
-            return all_conf[table_name], False
-
-        view_cols, edit_cols = default_visibility_for_table(columns)
-        all_conf[table_name] = {"view_cols": view_cols, "edit_cols": edit_cols}
-        save_table_config(all_conf)
-        return all_conf[table_name], True
-
-    def get_effective_column_visibility(table_name: str, columns: List[ColumnMeta]) -> Tuple[List[str], List[str]]:
-        """Return (view_cols, edit_cols) as lists of column names."""
-        default_view, default_edit = default_visibility_for_table(columns)
-        conf = get_table_config().get(table_name, {})
-        view_cols = conf.get("view_cols") or default_view
-        edit_cols = conf.get("edit_cols") or default_edit
-
-        # ensure PK never appears
-        view_cols = [c for c in view_cols if c != PK_NAME]
-        edit_cols = [c for c in edit_cols if c != PK_NAME]
-
-        # ensure they still exist in schema
-        existing = {c.name for c in columns}
-        view_cols = [c for c in view_cols if c in existing]
-        edit_cols = [c for c in edit_cols if c in existing]
-
-        return view_cols, edit_cols
-
-    def get_engine_or_redirect():
-        if not session.get("db_url"):
-            return None, require_login()
-        try:
-            eng = get_engine(session["db_url"])
-            return eng, None
-        except Exception as e:
-            flash(f"Could not create DB engine: {e}", "danger")
-            session.pop("db_url", None)
-            return None, redirect(url_for("login"))
-
-    def build_tables_meta(eng, force: bool = False) -> Tuple[Dict[str, List[ColumnMeta]], str]:
-        """Load schema metadata for the current connection.
-
-        Returns (tables_meta, source) where source is "crosswalk" or "introspect".
-        If a per-database crosswalk file exists it is used; otherwise the database
-        is introspected and the result is written out as that crosswalk file.
-        Pass force=True to always re-introspect and overwrite the file.
-        """
-        schema = getattr(cfg, "DEFAULT_SCHEMA", "public")
-        path = Path(session.get("crosswalk_path") or crosswalk_path_for(session.get("dbname", "")))
-        if not force and path.exists():
-            return load_crosswalk(str(path)), "crosswalk"
-        meta = load_schema(eng, schema)
-        save_crosswalk(str(path), meta, schema)
-        return meta, "introspect"
-
-    def get_tables_meta(eng) -> Dict[str, List[ColumnMeta]]:
-        """Return cached schema metadata for the current connection, building it
-        (from crosswalk file or introspection) on first use."""
-        key = session.get("db_url")
-        cache = app.config["SCHEMA_CACHE"]
-        if key not in cache:
-            cache[key], _ = build_tables_meta(eng)
-        return cache[key]
-
-    def qident(name: str) -> str:
-        """Return a safely quoted SQL identifier for Postgres.
-
-        This supports both "normal" Postgres (unquoted identifiers folded to
-        lowercase) and databases created with quoted, case-sensitive identifiers.
-        """
-        return '"' + (name or "").replace('"', '""') + '"'
-
-    def qtable(schema: str, table: str) -> str:
-        return f"{qident(schema)}.{qident(table)}"
+    @app.errorhandler(SQLAlchemyError)
+    def database_error(e):
+        app.logger.warning("database error on %s: %s", request.path, e)
+        return render_template("error.html", message=str(getattr(e, "orig", e)).strip()), 500
 
     @app.get("/")
     def home():
@@ -188,532 +237,288 @@ def create_app() -> Flask:
     def about():
         return render_template("about.html")
 
-    @app.get("/login")
+    @app.route("/login", methods=["GET", "POST"])
     def login():
-        defaults = getattr(cfg, "DB_DEFAULTS", {}) or {}
-        return render_template("login.html", defaults=defaults, next=request.args.get("next", ""))
-
-    @app.post("/login")
-    def login_post():
-        host = request.form.get("host", "").strip() or "localhost"
+        if request.method == "GET":
+            return render_template("login.html", servers=servers)
+        index = request.form.get("server", type=int)
+        if index is None or not 0 <= index < len(servers):
+            abort(400)
+        server = servers[index]
+        user = request.form.get("user", "").strip()
+        who = (index, user)
+        recent = [t for t in failures.get(who, []) if time.time() - t < TRY_WINDOW]
+        if len(recent) >= TRIES:
+            flash("Too many failed sign-ins. Wait 15 minutes and try again.", "danger")
+            return render_template("login.html", servers=servers), 429
+        engine = get_engine(make_db_url(server, user, request.form.get("password", "")))
         try:
-            port = int(request.form.get("port", "5432").strip() or 5432)
-        except ValueError:
-            flash("Port must be a number.", "danger")
-            return redirect(url_for("login"))
-        dbname = request.form.get("dbname", "").strip() or "postgres"
-        user = request.form.get("user", "").strip() or "postgres"
-        password = request.form.get("password", "")
+            ident = identify(engine)
+        except SQLAlchemyError as e:
+            engine.dispose()
+            failures[who] = recent + [time.time()]
+            app.logger.warning("sign-in failed for %r on %s: %s", user, server["name"], e)
+            # on a public site, database messages go to the log only
+            detail = ("Check the user name and password."
+                      if app.config["SESSION_COOKIE_SECURE"] else str(getattr(e, "orig", e)).strip())
+            flash(f"Sign-in failed. {detail}", "danger")
+            return redirect(url_for("login"), 303)
 
-        creds = DbCreds(host=host, port=port, dbname=dbname, user=user, password=password)
-        db_url = make_db_url(creds)
-
+        failures.pop(who, None)
+        after = session.get("next")
+        forget(session.get("login"))
+        session.clear()
+        session["login"] = secrets.token_hex(32)
+        g.login = logins[session["login"]] = {
+            "engine": engine, "server": server["name"], "dbname": server["dbname"],
+            "user": user, "ident": ident, "seen": time.time(),
+        }
         try:
-            eng = get_engine(db_url)
-            test_connection(eng)
+            flash(f"Signed in. {len(tables_meta())} tables.", "success")
+        except (SQLAlchemyError, OSError) as e:
+            flash(f"Signed in, but loading the table list failed: {e}", "warning")
+        return redirect(after or url_for("tables"), 303)
 
-            # Capture connection identity for debugging and to detect when the user
-            # accidentally logs into the wrong database/host.
-            with eng.connect() as conn:
-                ident_row = conn.execute(text(
-                    """
-                    SELECT
-                      current_database() AS db,
-                      current_user AS usr,
-                      current_schema() AS schema,
-                      inet_server_addr()::text AS server_addr,
-                      inet_server_port() AS server_port
-                    """
-                )).mappings().first()
-                session["db_ident"] = dict(ident_row) if ident_row else {}
-        except Exception as e:
-            flash(f"Login failed: {e}", "danger")
-            return redirect(url_for("login"))
-
-        session["db_url"] = db_url
-        session["dbname"] = dbname
-        # Remember the per-database crosswalk path so we can rebuild metadata
-        # later even if the in-memory cache was lost (e.g. after a restart).
-        cw_path = crosswalk_path_for(dbname)
-        session["crosswalk_path"] = str(cw_path)
-
-        # Build schema metadata now: use an existing crosswalk file, or introspect
-        # the database and create one.
-        try:
-            meta, source = build_tables_meta(eng, force=False)
-            app.config["SCHEMA_CACHE"][db_url] = meta
-            session["schema_info"] = {
-                "schema": getattr(cfg, "DEFAULT_SCHEMA", "public"),
-                "table_count": len(meta),
-                "path": str(cw_path),
-                "source": source,
-            }
-        except Exception as e:
-            flash(f"Logged in, but loading schema failed: {e}", "warning")
-            session["schema_info"] = {}
-
-        # Persist session across browser restarts if requested.
-        # This still uses a cookie in the browser; expiration is controlled by app.permanent_session_lifetime.
-        remember = request.form.get("remember") in ("on", "1", "true", "yes")
-        session.permanent = bool(remember)
-
-        info = session.get("schema_info") or {}
-        if info.get("table_count"):
-            verb = "loaded from crosswalk" if info.get("source") == "crosswalk" else "introspected"
-            flash(f"Logged in. {info['table_count']} tables {verb}.", "success")
-        else:
-            flash(
-                f"Logged in, but no base tables were found in schema "
-                f"'{getattr(cfg, 'DEFAULT_SCHEMA', 'public')}'. Double-check host/port/dbname.",
-                "warning",
-            )
-        nxt = request.form.get("next") or url_for("tables")
-        return redirect(nxt)
+    @app.post("/logout")
+    def logout():
+        forget(session.get("login"))
+        session.clear()
+        flash("Signed out.", "info")
+        return redirect(url_for("login"), 303)
 
     @app.get("/whoami")
+    @signed_in
     def whoami():
-        """Lightweight diagnostic page to confirm which DB the app is connected to."""
-        if not is_logged_in():
-            return redirect(url_for("login", next=url_for("whoami")))
-        ident = session.get("db_ident") or {}
-        schema_info = session.get("schema_info") or {}
-        return render_template("whoami.html", ident=ident, schema_info=schema_info)
-
-    @app.get("/logout")
-    def logout():
-        # Drop this connection's cached schema too.
-        app.config["SCHEMA_CACHE"].pop(session.get("db_url"), None)
-        for k in ("db_url", "dbname", "crosswalk_path", "schema_info", "db_ident"):
-            session.pop(k, None)
-        flash("Logged out.", "info")
-        return redirect(url_for("tables"))
+        """Which database the app is connected to."""
+        return render_template("whoami.html", ident=g.login["ident"], schema=schema(),
+                               table_count=len(tables_meta()), path=crosswalk_path())
 
     @app.get("/tables")
+    @signed_in
     def tables():
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-        try:
-            tables_meta = get_tables_meta(eng)
-        except Exception as e:
-            flash(f"Could not load tables: {e}", "danger")
-            tables_meta = {}
-        # sort tables for nicer UI
-        table_names = sorted(tables_meta.keys(), key=lambda s: s.lower())
-        return render_template("tables.html", table_names=table_names)
+        names = sorted(tables_meta(), key=str.lower)
+        return render_template("tables.html", table_names=names)
 
     @app.get("/introspect")
+    @signed_in
     def introspect_page():
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-        path = Path(session.get("crosswalk_path") or crosswalk_path_for(session.get("dbname", "")))
-        try:
-            current = get_tables_meta(eng)
-            table_count = len(current)
-            column_count = sum(len(v) for v in current.values())
-        except Exception as e:
-            flash(f"Could not read current schema: {e}", "danger")
-            table_count = column_count = 0
+        current = tables_meta()
+        path = crosswalk_path()
         return render_template(
-            "introspect.html",
-            ident=session.get("db_ident") or {},
-            schema=getattr(cfg, "DEFAULT_SCHEMA", "public"),
-            crosswalk_path=str(path),
-            crosswalk_exists=path.exists(),
-            table_count=table_count,
-            column_count=column_count,
+            "introspect.html", ident=g.login["ident"], schema=schema(),
+            crosswalk_path=str(path), crosswalk_exists=path.exists(),
+            table_count=len(current), column_count=sum(len(v) for v in current.values()),
         )
 
     @app.post("/introspect")
+    @signed_in
     def introspect_run():
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-        try:
-            meta, _ = build_tables_meta(eng, force=True)
-            app.config["SCHEMA_CACHE"][session.get("db_url")] = meta
-            path = session.get("crosswalk_path") or str(crosswalk_path_for(session.get("dbname", "")))
-            cols = sum(len(v) for v in meta.values())
-            flash(f"Introspected {len(meta)} tables ({cols} columns) → {path}", "success")
-        except Exception as e:
-            flash(f"Introspection failed: {e}", "danger")
-        return redirect(url_for("introspect_page"))
+        meta = introspect()
+        cols = sum(len(v) for v in meta.values())
+        flash(f"Introspected {len(meta)} tables ({cols} columns).", "success")
+        return redirect(url_for("introspect_page"), 303)
+
+    # ----- one table ----------------------------------------------------------
 
     @app.get("/table/<table_name>")
+    @signed_in
     def table_page(table_name: str):
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-
-        tables_meta = get_tables_meta(eng)
-        if table_name not in tables_meta:
-            abort(404)
+        columns = columns_of(table_name)
+        has_pk = PK_NAME in [c.name for c in columns]
 
         tab = request.args.get("tab", "view")
         tab = tab if tab in ("view", "edit", "configure") else "view"
+        # show Configure the first time a table is opened, unless a tab is asked for
+        if table_name not in get_table_config():
+            view_cols, edit_cols = default_visibility(columns)
+            set_table_config(table_name, {"view_cols": view_cols, "edit_cols": edit_cols})
+            if "tab" not in request.args and has_pk:
+                tab = "configure"
+        if tab == "edit" and not has_pk:
+            tab = "view"
+        view_cols, edit_cols = visibility(table_name, columns)
 
-        columns = tables_meta[table_name]
-        # initialize config on first visit; show Configure first time unless an explicit tab is requested
-        conf, created = get_or_init_table_config(table_name, columns)
-        if created and "tab" not in request.args:
-            tab = "configure"
-
-        view_cols, edit_cols = get_effective_column_visibility(table_name, columns)
-
-        # VIEW
+        page = max(request.args.get("page", 1, type=int), 1)
         page_size = int(getattr(cfg, "PAGE_SIZE", 25))
-        try:
-            page = max(int(request.args.get("page", "1")), 1)
-        except Exception:
-            page = 1
-        offset = (page - 1) * page_size
-
-        rows = []
-        total = None
-        last_page = None
-        pk_values = []
-        prev_pk = None
-        next_pk = None
-        first_pk = None
-        last_pk = None
-
-        schema = getattr(cfg, "DEFAULT_SCHEMA", "public")
-
-        if tab == "view":
-            try:
-                cols = [PK_NAME] + [c for c in view_cols if c != PK_NAME]
-                select_cols_sql = ", ".join(qident(c) for c in cols)
-                tbl_sql = qtable(schema, table_name)
-                q = text(
-                    f"SELECT {select_cols_sql} FROM {tbl_sql} "
-                    f"ORDER BY {qident(PK_NAME)} LIMIT :limit OFFSET :offset"
-                )
-                q_count = text(f"SELECT count(*) AS cnt FROM {tbl_sql}")
-
-                with eng.connect() as conn:
-                    rows = conn.execute(q, {"limit": page_size, "offset": offset}).mappings().all()
-                    total = conn.execute(q_count).scalar_one()
-                    if total is not None:
-                        last_page = max((int(total) + page_size - 1) // page_size, 1)
-            except Exception as e:
-                flash(f"View failed: {e}", "danger")
-
-        # EDIT
-        # Two sub-modes: 'form' (one record at a time) and 'grid' (paginated
-        # editable table). Pagination for the grid follows the same page/per_page
-        # model used elsewhere (and in the Infrared app).
+        per_page = request.args.get("per_page", page_size, type=int)
+        if not 1 <= per_page <= max(PER_PAGE_OPTIONS):
+            per_page = page_size
         editmode = request.args.get("editmode", "form")
         editmode = editmode if editmode in ("form", "grid") else "form"
-        record_no = request.args.get("record")
-        record = None
 
-        per_page_options = [10, 25, 50, 100]
-        try:
-            per_page = int(request.args.get("per_page", page_size))
-        except Exception:
-            per_page = page_size
-        if per_page < 1:
-            per_page = page_size
-        grid_rows = []
-        grid_total = None
-        grid_pages = None
-        grid_start = 0
-        grid_end = 0
+        context: Dict[str, Any] = dict(
+            table_name=table_name, tab=tab, editmode=editmode, columns=columns,
+            view_cols=view_cols, edit_cols=edit_cols, has_pk=has_pk,
+            page=page, page_size=page_size, per_page=per_page,
+            per_page_options=PER_PAGE_OPTIONS,
+            rows=[], total=None, last_page=None,
+            grid_rows=[], grid_total=None, grid_pages=None, grid_start=0, grid_end=0,
+            pk_values=[], record_no=None, record=None,
+            prev_pk=None, next_pk=None, first_pk=None, last_pk=None,
+        )
+        tbl, pk = qtable(table_name), qident(PK_NAME)
 
-        if tab == "edit" and editmode == "grid":
-            try:
-                tbl_sql = qtable(schema, table_name)
-                grid_cols = [PK_NAME] + [c for c in edit_cols if c != PK_NAME]
-                select_cols_sql = ", ".join(qident(c) for c in grid_cols)
-                grid_offset = (page - 1) * per_page
-                q = text(
-                    f"SELECT {select_cols_sql} FROM {tbl_sql} "
-                    f"ORDER BY {qident(PK_NAME)} LIMIT :limit OFFSET :offset"
-                )
-                q_count = text(f"SELECT count(*) AS cnt FROM {tbl_sql}")
-                with eng.connect() as conn:
-                    grid_rows = conn.execute(q, {"limit": per_page, "offset": grid_offset}).mappings().all()
-                    grid_total = conn.execute(q_count).scalar_one()
-                if grid_total is not None:
-                    grid_pages = max((int(grid_total) + per_page - 1) // per_page, 1)
-                    grid_start = grid_offset + 1 if grid_rows else 0
-                    grid_end = grid_offset + len(grid_rows)
-            except Exception as e:
-                flash(f"Edit (table) load failed: {e}", "danger")
+        def fetch_page(conn, names, size):
+            cols = ([PK_NAME] if has_pk else []) + names
+            order = pk if has_pk else "ctid"
+            rows = conn.execute(
+                text(f"SELECT {', '.join(map(qident, cols))} FROM {tbl} "
+                     f"ORDER BY {order} LIMIT :limit OFFSET :offset"),
+                {"limit": size, "offset": (page - 1) * size},
+            ).mappings().all()
+            total = conn.execute(text(f"SELECT count(*) FROM {tbl}")).scalar_one()
+            return rows, total, max((total + size - 1) // size, 1)
+
+        if tab == "view":
+            with g.login["engine"].connect() as conn:
+                rows, total, last = fetch_page(conn, view_cols, page_size)
+            context.update(rows=rows, total=total, last_page=last)
+
+        elif tab == "edit" and editmode == "grid":
+            with g.login["engine"].connect() as conn:
+                rows, total, last = fetch_page(conn, edit_cols, per_page)
+            start = (page - 1) * per_page
+            context.update(grid_rows=rows, grid_total=total, grid_pages=last,
+                           grid_start=start + 1 if rows else 0, grid_end=start + len(rows))
 
         elif tab == "edit":
-            try:
-                tbl_sql = qtable(schema, table_name)
-                q_pks = text(
-                    f"SELECT {qident(PK_NAME)} FROM {tbl_sql} "
-                    f"ORDER BY {qident(PK_NAME)} LIMIT 2000"
-                )
+            asked = request.args.get("record", "").strip()
+            record_no = int(asked) if asked.isdecimal() else None
+            record = None
+            with g.login["engine"].connect() as conn:
+                if record_no is not None:
+                    select = ", ".join(map(qident, [PK_NAME] + edit_cols))
+                    record = conn.execute(text(f"SELECT {select} FROM {tbl} WHERE {pk} = :pk"),
+                                          {"pk": record_no}).mappings().first()
+                if asked and record is None:
+                    flash(f"There is no record {asked}. This form adds a new one.", "warning")
+                    record_no = None
+                first, last, count = conn.execute(
+                    text(f"SELECT min({pk}), max({pk}), count(*) FROM {tbl}")).one()
+                if record_no is not None:
+                    context["prev_pk"] = conn.execute(
+                        text(f"SELECT max({pk}) FROM {tbl} WHERE {pk} < :pk"),
+                        {"pk": record_no}).scalar_one()
+                    context["next_pk"] = conn.execute(
+                        text(f"SELECT min({pk}) FROM {tbl} WHERE {pk} > :pk"),
+                        {"pk": record_no}).scalar_one()
+                if count <= MAX_PICK:
+                    context["pk_values"] = conn.execute(
+                        text(f"SELECT {pk} FROM {tbl} ORDER BY {pk}")).scalars().all()
+            context.update(record_no=record_no, record=record, first_pk=first, last_pk=last,
+                           pick_list=count <= MAX_PICK)
 
-                # Only fetch columns we actually edit (+ PK for display)
-                edit_fetch_cols = [PK_NAME] + [c for c in edit_cols if c != PK_NAME]
-                select_cols_sql = ", ".join(qident(c) for c in edit_fetch_cols)
-                q_record = text(
-                    f"SELECT {select_cols_sql} FROM {tbl_sql} "
-                    f"WHERE {qident(PK_NAME)} = :pk"
-                )
+        return render_template("table.html", **context)
 
-                with eng.connect() as conn:
-                    pk_values = conn.execute(q_pks).scalars().all()
-                    if pk_values:
-                        first_pk = pk_values[0]
-                        last_pk = pk_values[-1]
-
-                    if record_no:
-                        record = conn.execute(q_record, {"pk": record_no}).mappings().first()
-
-                    # prev/next helpers for UX
-                    if record_no is not None and record_no != "":
-                        try:
-                            idx = [str(v) for v in pk_values].index(str(record_no))
-                            if idx > 0:
-                                prev_pk = pk_values[idx - 1]
-                            if idx < (len(pk_values) - 1):
-                                next_pk = pk_values[idx + 1]
-                        except ValueError:
-                            pass
-            except Exception as e:
-                flash(f"Edit load failed: {e}", "danger")
-
-        # CONFIGURE
-        return render_template(
-            "table.html",
-            table_name=table_name,
-            tab=tab,
-            editmode=editmode,
-            columns=columns,
-            view_cols=view_cols,
-            edit_cols=edit_cols,
-            rows=rows,
-            total=total,
-            last_page=last_page,
-            page=page,
-            page_size=page_size,
-            per_page=per_page,
-            per_page_options=per_page_options,
-            grid_rows=grid_rows,
-            grid_total=grid_total,
-            grid_pages=grid_pages,
-            grid_start=grid_start,
-            grid_end=grid_end,
-            pk_values=pk_values,
-            record_no=record_no,
-            record=record,
-            prev_pk=prev_pk,
-            next_pk=next_pk,
-            first_pk=first_pk,
-            last_pk=last_pk,
-            input_type_for_pg=input_type_for_pg,
-            conf=conf,
-            PK_NAME=PK_NAME,
+    def _update(conn, table_name: str, record_no: str, changes: Dict[str, Any]) -> None:
+        names, params = _assignments(changes)
+        sets = ", ".join(f"{qident(c)} = :{n}" for c, n in zip(changes, names))
+        result = conn.execute(
+            text(f"UPDATE {qtable(table_name)} SET {sets} WHERE {qident(PK_NAME)} = :pk"),
+            {**params, "pk": record_no},
         )
+        if result.rowcount != 1:
+            raise NotOneRow(f"{PK_NAME} {record_no} matches {result.rowcount} rows.")
 
     @app.post("/table/<table_name>/save")
+    @signed_in
     def table_save(table_name: str):
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-
-        tables_meta = get_tables_meta(eng)
-        if table_name not in tables_meta:
-            abort(404)
-
-        columns = tables_meta[table_name]
-        col_meta = {c.name: c for c in columns}
-        # effective edit columns
-        _, edit_cols = get_effective_column_visibility(table_name, columns)
-
-        schema = getattr(cfg, "DEFAULT_SCHEMA", "public")
-
+        columns = chosen_edit_columns(table_name)
         pk = request.form.get(PK_NAME, "").strip()
-        values: Dict[str, Any] = {}
-
-        for c in edit_cols:
-            meta = col_meta.get(c)
-            if not meta:
-                continue
-
-            itype = input_type_for_pg(meta.data_type)
-            if itype == "checkbox":
-                raw = "on" if request.form.get(c) == "on" else ""
-            else:
-                raw = request.form.get(c, "")
-
-            values[c] = normalize_value_for_db(meta.data_type, raw)
-
-        tbl_sql = qtable(schema, table_name)
-
+        changes = changed_values(columns, request.form, "f-")
         try:
-            with eng.begin() as conn:
-                if pk:
-                    if values:
-                        set_sql = ", ".join(f"{qident(k)} = :{k}" for k in values.keys())
-                        stmt = text(
-                            f"UPDATE {tbl_sql} SET {set_sql} WHERE {qident(PK_NAME)} = :__pk"
-                        )
-                        params = dict(values)
-                        params["__pk"] = pk
-                        res = conn.execute(stmt, params)
-                        flash(f"Updated {res.rowcount} row(s).", "success")
-                    else:
-                        flash("Nothing to update.", "warning")
+            with g.login["engine"].begin() as conn:
+                if not pk:
+                    # only what was filled in, so the columns' defaults apply to the rest
+                    names, params = _assignments(changes)
+                    what = (f"({', '.join(map(qident, changes))}) "
+                            f"VALUES ({', '.join(':' + n for n in names)})"
+                            if changes else "DEFAULT VALUES")
+                    pk = conn.execute(
+                        text(f"INSERT INTO {qtable(table_name)} {what} RETURNING {qident(PK_NAME)}"),
+                        params).scalar_one()
+                    message = f"Added {PK_NAME} {pk}."
+                elif changes:
+                    _update(conn, table_name, pk, changes)
+                    message = f"Saved {len(changes)} field(s)."
                 else:
-                    if values:
-                        cols_sql = ", ".join(qident(k) for k in values.keys())
-                        vals_sql = ", ".join(f":{k}" for k in values.keys())
-                        stmt = text(
-                            f"INSERT INTO {tbl_sql} ({cols_sql}) VALUES ({vals_sql}) RETURNING {qident(PK_NAME)}"
-                        )
-                        new_pk = conn.execute(stmt, values).scalar_one_or_none()
-                        flash(f"Inserted new row (Record_No={new_pk}).", "success")
-                        return redirect(url_for("table_page", table_name=table_name, tab="edit", record=new_pk))
-                    else:
-                        # allow inserting a row with only defaults
-                        stmt = text(
-                            f"INSERT INTO {tbl_sql} DEFAULT VALUES RETURNING {qident(PK_NAME)}"
-                        )
-                        new_pk = conn.execute(stmt).scalar_one_or_none()
-                        flash(f"Inserted new row (Record_No={new_pk}).", "success")
-                        return redirect(url_for("table_page", table_name=table_name, tab="edit", record=new_pk))
+                    message = "Nothing had changed."
+            flash(message, "success")
+        except NotOneRow as e:
+            flash(f"Nothing was saved. {e}", "danger")
         except SQLAlchemyError as e:
-            flash(f"Save failed: {e}", "danger")
-
-        return redirect(url_for("table_page", table_name=table_name, tab="edit", record=pk or ""))
+            flash(f"Save failed: {getattr(e, 'orig', e)}", "danger")
+            if not pk:
+                return redirect(url_for("table_page", table_name=table_name, tab="edit"), 303)
+        return redirect(url_for("table_page", table_name=table_name, tab="edit", record=pk), 303)
 
     @app.post("/table/<table_name>/save_grid")
+    @signed_in
     def table_save_grid(table_name: str):
-        """Bulk-save the editable table (grid) view.
+        """Save the editable table view: only the cells that changed are written.
 
-        Each cell input is named ``row-<pk>-<col>`` with a matching hidden
-        ``orig-<pk>-<col>``; only cells whose value actually changed are written.
+        Each cell is ``row-<pk>-<column>``, with what was shown in
+        ``orig-row-<pk>-<column>``. All rows are saved, or none.
         """
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-
-        tables_meta = get_tables_meta(eng)
-        if table_name not in tables_meta:
-            abort(404)
-
-        columns = tables_meta[table_name]
-        col_meta = {c.name: c for c in columns}
-        _, edit_cols = get_effective_column_visibility(table_name, columns)
-        edit_col_names = [c for c in edit_cols if c != PK_NAME]
-
-        schema = getattr(cfg, "DEFAULT_SCHEMA", "public")
-        tbl_sql = qtable(schema, table_name)
-
-        pks = request.form.getlist("pk")
-        rows_updated = 0
-        cells_updated = 0
-
+        columns = chosen_edit_columns(table_name)
+        rows = cells = 0
         try:
-            with eng.begin() as conn:
-                for pk in pks:
-                    changes: Dict[str, Any] = {}
-                    for c in edit_col_names:
-                        meta = col_meta.get(c)
-                        if not meta:
-                            continue
-                        field = f"row-{pk}-{c}"
-                        orig_field = f"orig-{pk}-{c}"
-                        itype = input_type_for_pg(meta.data_type)
-                        if itype == "checkbox":
-                            new_raw = "on" if request.form.get(field) == "on" else ""
-                        else:
-                            if field not in request.form:
-                                continue  # column not present in this submission
-                            new_raw = request.form.get(field, "")
-                        orig_raw = request.form.get(orig_field, "")
-                        if (new_raw or "") == (orig_raw or ""):
-                            continue  # unchanged
-                        changes[c] = normalize_value_for_db(meta.data_type, new_raw)
-
+            with g.login["engine"].begin() as conn:
+                for pk in request.form.getlist("pk"):
+                    changes = changed_values(columns, request.form, f"row-{pk}-")
                     if changes:
-                        set_sql = ", ".join(f"{qident(k)} = :{k}" for k in changes)
-                        stmt = text(
-                            f"UPDATE {tbl_sql} SET {set_sql} WHERE {qident(PK_NAME)} = :__pk"
-                        )
-                        params = dict(changes)
-                        params["__pk"] = pk
-                        conn.execute(stmt, params)
-                        rows_updated += 1
-                        cells_updated += len(changes)
-
-            if rows_updated:
-                flash(f"Updated {cells_updated} field(s) across {rows_updated} record(s).", "success")
-            else:
-                flash("No changes to save.", "info")
+                        _update(conn, table_name, pk, changes)
+                        rows += 1
+                        cells += len(changes)
+            flash(f"Saved {cells} field(s) in {rows} record(s)." if rows
+                  else "Nothing had changed.", "success" if rows else "info")
+        except NotOneRow as e:
+            flash(f"Nothing was saved. {e}", "danger")
         except SQLAlchemyError as e:
-            flash(f"Save failed: {e}", "danger")
-
-        page = request.form.get("page", "1")
-        per_page = request.form.get("per_page") or None
-        return redirect(url_for("table_page", table_name=table_name, tab="edit",
-                                editmode="grid", page=page, per_page=per_page))
+            flash(f"Nothing was saved: {getattr(e, 'orig', e)}", "danger")
+        return redirect(url_for("table_page", table_name=table_name, tab="edit", editmode="grid",
+                                page=request.form.get("page", "1"),
+                                per_page=request.form.get("per_page") or None), 303)
 
     @app.post("/table/<table_name>/delete")
+    @signed_in
     def table_delete(table_name: str):
+        back = url_for("table_page", table_name=table_name, tab="edit")
         if not getattr(cfg, "ALLOW_DELETES", True):
             flash("Deletes are disabled by configuration.", "warning")
-            return redirect(url_for("table_page", table_name=table_name, tab="edit"))
-
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-
-        tables_meta = get_tables_meta(eng)
-        if table_name not in tables_meta:
-            abort(404)
-
+            return redirect(back, 303)
+        editable_columns_of(table_name)
         record_no = request.form.get(PK_NAME, "").strip()
         if not record_no:
-            flash("No Record_No provided.", "warning")
-            return redirect(url_for("table_page", table_name=table_name, tab="edit"))
-
-        schema = getattr(cfg, "DEFAULT_SCHEMA", "public")
-
-        tbl_sql = qtable(schema, table_name)
+            flash(f"No {PK_NAME} provided.", "warning")
+            return redirect(back, 303)
         try:
-            with eng.begin() as conn:
-                stmt = text(
-                    f"DELETE FROM {tbl_sql} WHERE {qident(PK_NAME)} = :pk"
-                )
-                res = conn.execute(stmt, {"pk": record_no})
-            flash(f"Deleted {res.rowcount} row(s).", "success")
+            with g.login["engine"].begin() as conn:
+                result = conn.execute(
+                    text(f"DELETE FROM {qtable(table_name)} WHERE {qident(PK_NAME)} = :pk"),
+                    {"pk": record_no})
+                if result.rowcount != 1:
+                    raise NotOneRow(f"{PK_NAME} {record_no} matches {result.rowcount} rows.")
+            flash(f"Deleted {PK_NAME} {record_no}.", "success")
+        except NotOneRow as e:
+            flash(f"Nothing was deleted. {e}", "danger")
         except SQLAlchemyError as e:
-            flash(f"Delete failed: {e}", "danger")
-
-        return redirect(url_for("table_page", table_name=table_name, tab="edit"))
+            flash(f"Delete failed: {getattr(e, 'orig', e)}", "danger")
+        return redirect(back, 303)
 
     @app.post("/table/<table_name>/configure")
+    @signed_in
     def table_configure(table_name: str):
-        eng, resp = get_engine_or_redirect()
-        if resp:
-            return resp
-
-        tables_meta = get_tables_meta(eng)
-        if table_name not in tables_meta:
-            abort(404)
-
-        columns = tables_meta[table_name]
-        col_names = [c.name for c in columns if c.name != PK_NAME]
-
-        view_cols = [c for c in request.form.getlist("view_cols") if c in col_names]
-        edit_cols = [c for c in request.form.getlist("edit_cols") if c in col_names]
-
-        conf_all = get_table_config()
-        conf_all[table_name] = {"view_cols": view_cols, "edit_cols": edit_cols}
-        save_table_config(conf_all)
+        col_names = [c.name for c in columns_of(table_name) if c.name != PK_NAME]
+        set_table_config(table_name, {
+            key: [c for c in request.form.getlist(key) if c in col_names]
+            for key in ("view_cols", "edit_cols")
+        })
         flash("Saved column configuration.", "success")
-        return redirect(url_for("table_page", table_name=table_name, tab="configure"))
+        return redirect(url_for("table_page", table_name=table_name, tab="configure"), 303)
 
     return app
+
 
 app = create_app()
 

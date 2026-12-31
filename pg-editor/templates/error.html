@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<h3 class="mb-3">The database reported an error</h3>
+<div class="alert alert-danger" style="white-space: pre-wrap">{{ message }}</div>
+<p>If the tables have changed, use <a href="{{ url_for('introspect_page') }}">Introspect</a>.
+<a href="{{ url_for('tables') }}">Back to tables</a></p>
+{% endblock %}

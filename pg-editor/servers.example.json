@@ -1,0 +1,4 @@
+[
+  {"name": "This computer (mmap)", "host": "localhost", "port": 5432, "dbname": "mmap", "sslmode": "prefer"},
+  {"name": "Live (DigitalOcean)", "host": "YOUR-DO-HOST", "port": 25060, "dbname": "mmap", "sslmode": "require"}
+]

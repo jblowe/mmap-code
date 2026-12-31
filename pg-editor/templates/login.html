@@ -4,53 +4,30 @@
   <div class="col-12 col-lg-6">
     <h3 class="mb-3">Login to Postgres</h3>
 
-    <form method="post" class="card card-body">
-      <input type="hidden" name="next" value="{{ next }}">
-
+    <form method="post" action="{{ url_for('login') }}" class="card card-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="row g-2">
-        <div class="col-12 col-md-8">
-          <label class="form-label">Host</label>
-          <input class="form-control" name="host" value="{{ defaults.get('host','localhost') }}">
-        </div>
-        <div class="col-12 col-md-4">
-          <label class="form-label">Port</label>
-          <input class="form-control" name="port" value="{{ defaults.get('port',5432) }}">
+        <div class="col-12">
+          <label class="form-label" for="server">Database</label>
+          <select class="form-select" name="server" id="server">
+            {% for s in servers %}
+              <option value="{{ loop.index0 }}">{{ s.name }}</option>
+            {% endfor %}
+          </select>
         </div>
         <div class="col-12">
-          <label class="form-label">Database</label>
-          <input class="form-control" name="dbname" value="{{ defaults.get('dbname','postgres') }}">
+          <label class="form-label" for="user">User</label>
+          <input class="form-control" name="user" id="user" autocomplete="username" required>
         </div>
         <div class="col-12">
-          <label class="form-label">User</label>
-          <input class="form-control" name="user" value="{{ defaults.get('user','postgres') }}">
-        </div>
-        <div class="col-12">
-          <label class="form-label">Password</label>
-          <input class="form-control" type="password" name="password" value="">
-          <div class="form-text">Stored in the server-side session (filesystem). Use "Remember me" below to keep the session cookie across browser restarts.</div>
-        </div>
-
-        <div class="col-12">
-          <div class="form-check mt-1">
-            <input class="form-check-input" type="checkbox" name="remember" id="remember">
-            <label class="form-check-label" for="remember">Remember me on this device</label>
-          </div>
-          <div class="form-text">Keeps you logged in for up to {{ config.get('SESSION_LIFETIME_DAYS', 30) }} days (can be changed in config.py).</div>
-        </div>
-      </div>
-
-      <div class="mt-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="remember" id="remember" value="on">
-          <label class="form-check-label" for="remember">Remember my login on this browser</label>
-          <div class="form-text">Keeps you logged in across browser restarts until the session expires (default {{ config.get('SESSION_LIFETIME_DAYS', 30) }} days).
-          </div>
+          <label class="form-label" for="password">Password</label>
+          <input class="form-control" type="password" name="password" id="password" autocomplete="current-password">
+          <div class="form-text">Your database password. It is kept in the server's memory only, until you log out.</div>
         </div>
       </div>
 
       <div class="mt-3 d-flex gap-2">
         <button class="btn btn-primary" type="submit"><i class="bi bi-box-arrow-in-right me-1"></i>Login</button>
-        <a class="btn btn-outline-secondary" href="{{ url_for('tables') }}">Cancel</a>
       </div>
     </form>
 

@@ -10,26 +10,25 @@ from crosswalk import ColumnMeta
 def load_schema(engine: Engine, schema: str = "public") -> Dict[str, List[ColumnMeta]]:
     """Introspect a Postgres database into {table_name: [ColumnMeta, ...]}.
 
-    This replaces the old CSV "crosswalk": instead of reading a static file we
-    ask the live database what tables and columns exist.
-
-    - Only base tables are included (views are not editable here).
+    - Only tables are included (views are not editable here).
     - Columns are returned in their natural (ordinal) order.
-    - ``data_type`` comes straight from ``information_schema`` so the strings
-      ('integer', 'boolean', 'character varying', 'timestamp without time zone',
-      ...) match what ``forms.input_type_for_pg`` expects.
+    - The catalogs are read, not ``information_schema``: that lists only what the
+      signed-in user may access, and the crosswalk file written from the result is
+      shared by everyone.
     - ``label`` defaults to the column name (there is no separate label source).
     """
     sql = text(
         """
-        SELECT c.table_name, c.column_name, c.data_type
-        FROM information_schema.columns AS c
-        JOIN information_schema.tables AS t
-          ON t.table_schema = c.table_schema
-         AND t.table_name  = c.table_name
-        WHERE c.table_schema = :schema
-          AND t.table_type = 'BASE TABLE'
-        ORDER BY c.table_name, c.ordinal_position
+        SELECT c.relname AS table_name, a.attname AS column_name,
+               format_type(a.atttypid, NULL) AS data_type
+        FROM pg_class AS c
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        JOIN pg_attribute AS a ON a.attrelid = c.oid
+        WHERE n.nspname = :schema
+          AND c.relkind IN ('r', 'p')
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+        ORDER BY c.relname, a.attnum
         """
     )
     tables: Dict[str, List[ColumnMeta]] = {}

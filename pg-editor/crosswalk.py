@@ -60,9 +60,10 @@ def load_crosswalk(path: str) -> Dict[str, List[ColumnMeta]]:
         for row in reader:
             if not row or len(row) < 6:
                 continue
-            table = (row[i_table] or "").strip()
-            col = (row[i_col] or "").strip()
-            label = (row[i_label] or col).strip()
+            # names are used exactly as they are: some columns end in a space
+            table = row[i_table] or ""
+            col = row[i_col] or ""
+            label = (row[i_label] or col).strip() or col
             dtype = (row[i_type] or "text").strip()
 
             if not table or not col:
