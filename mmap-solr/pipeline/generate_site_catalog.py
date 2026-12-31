@@ -304,6 +304,9 @@ PHOTO_TAGS = (
 )
 
 
+RATING_TAGS = ("XMP-xmp:Rating", "IFD0:Rating")
+
+
 def photo_fields(tags: dict) -> list:
     """[[label, value]] to show for one photo, from ExifTool's tags."""
     def text(tag):
@@ -317,6 +320,11 @@ def photo_fields(tags: dict) -> list:
     for pair in fields:
         if pair[0] == "Date taken":     # 2026:12:03 09:16:17 -> 2026-12-03 09:16
             pair[1] = re.sub(r"^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d).*", r"\1-\2-\3 \4", pair[1])
+    # photo-tagger's 1 to 5 stars; 0 (none) and -1 (rejected) are not shown.
+    # Emoji stars: a tooltip is plain text, and these are gold by themselves.
+    rating = next((text(t) for t in RATING_TAGS if text(t)), "")
+    if rating in ("1", "2", "3", "4", "5"):
+        fields.insert(0, ["Rating", "\u2b50" * int(rating)])
     make, model = text("IFD0:Make"), text("IFD0:Model")
     if make or model:
         fields.append(["Camera", model if model.lower().startswith(make.lower()) else f"{make} {model}".strip()])
@@ -332,7 +340,7 @@ def photo_fields(tags: dict) -> list:
 def read_photo_metadata(folder: str) -> dict:
     """{path below folder: fields}. Without ExifTool the catalog shows file names only."""
     wanted = [t for _, names in PHOTO_TAGS for t in names]
-    wanted += ["IFD0:Make", "IFD0:Model", "Composite:GPSLatitude", "Composite:GPSLongitude"]
+    wanted += [*RATING_TAGS, "IFD0:Make", "IFD0:Model", "Composite:GPSLatitude", "Composite:GPSLongitude"]
     try:
         run = subprocess.run(["exiftool", "-q", "-r", "-j", "-G1", "-n", *[f"-{t}" for t in wanted], "."],
                              cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace")
