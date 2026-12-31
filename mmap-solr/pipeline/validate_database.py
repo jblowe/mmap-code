@@ -4,10 +4,11 @@ validate_database.py - report inconsistencies in the database and photo folders.
 
     python3 validate_database.py PHOTO_DIR [--photo-list FILE] [--out DIR]
 
-PHOTO_DIR holds originals/ and derivatives/. CONNECT_STRING names the database.
+PHOTO_DIR holds originals/, derivatives/ and user_photos/. CONNECT_STRING names the database.
 --photo-list is mmap-site-photos.csv from reload_sites_core.sh; it shows what
 the pipeline did with each image. The report is written to DIR as
-validation.md and validation.txt. Nothing is changed. Findings do not make the
+validation.md and validation.txt: first what is in the
+folders and what matched, then the findings. Nothing is changed. Findings do not make the
 exit status non-zero.
 
 Easiest to run as: ./update_mmap.sh --validate
@@ -85,7 +86,7 @@ class Section:
         self.blocks.append(("names", title, list(names)))
 
 
-def markdown(header, sections):
+def markdown(header, sections, overview=()):
     def cell(value):
         return value.replace("|", "\\|")
 
@@ -96,25 +97,32 @@ def markdown(header, sections):
             yield "| " + " | ".join(map(cell, row)) + " |"
 
     out = [f"# {header[0]}", ""] + [f"- {line}" for line in header[1:]]
-    out += ["", "## Summary", ""]
-    out += table(["Check", "Finding", "Count"], summary_rows(sections))
-    for s in sections:
-        out += ["", f"## {s.number}. {s.title}"]
+
+    def blocks(s):
         for block in s.blocks:
             out.append("")
             if block[0] == "note":
                 out.append(block[1])
             elif block[0] == "table":
                 _, title, headers, rows = block
-                out += [f"### {title} ({len(rows)})", ""]
-                out += table(headers, rows) if rows else ["None."]
+                out.extend([f"### {title} ({len(rows)})", ""])
+                out.extend(table(headers, rows) if rows else ["None."])
             else:
                 _, title, names = block
-                out += [f"### {title} ({len(names)})", "", ", ".join(names) or "None."]
+                out.extend([f"### {title} ({len(names)})", "", ", ".join(names) or "None."])
+
+    for s in overview:
+        out.extend(["", f"## {s.title}"])
+        blocks(s)
+    out += ["", "## Summary of findings" if overview else "## Summary", ""]
+    out += table(["Check", "Finding", "Count"], summary_rows(sections))
+    for s in sections:
+        out += ["", f"## {s.number}. {s.title}"]
+        blocks(s)
     return "\n".join(out) + "\n"
 
 
-def plain_text(header, sections):
+def plain_text(header, sections, overview=()):
     def table(headers, rows):
         widths = [max(len(r[i]) for r in [headers] + rows) for i in range(len(headers))]
         numeric = [all(r[i].replace(",", "").isdigit() for r in rows) for i in range(len(headers))]
@@ -138,24 +146,29 @@ def plain_text(header, sections):
                 yield " " * indent + part
 
     out = [header[0], "=" * len(header[0])] + header[1:]
-    out += ["", "SUMMARY", "-------"]
-    out += table(["Check", "Finding", "Count"], summary_rows(sections))
-    for s in sections:
-        title = f"{s.number}. {s.title.upper()}"
-        out += ["", "", title, "-" * len(title)]
+
+    def section(title, s):
+        out.extend(["", "", title, "-" * len(title)])
         for block in s.blocks:
             out.append("")
             if block[0] == "note":
-                out += textwrap.wrap(block[1], 90)
+                out.extend(textwrap.wrap(block[1], 90))
             elif block[0] == "table":
                 _, heading, headers, rows = block
                 out.append(f"{heading} ({len(rows)})")
-                out += table(headers, rows) if rows else ["  None."]
+                out.extend(table(headers, rows) if rows else ["  None."])
             else:
                 _, heading, names = block
                 out.append(f"{heading} ({len(names)})")
-                out += textwrap.wrap(", ".join(names) or "None.", 90, initial_indent="  ",
-                                     subsequent_indent="  ", break_on_hyphens=False)
+                out.extend(textwrap.wrap(", ".join(names) or "None.", 90, initial_indent="  ",
+                                         subsequent_indent="  ", break_on_hyphens=False))
+
+    for s in overview:
+        section(s.title.upper(), s)
+    out += ["", "", "SUMMARY OF FINDINGS" if overview else "SUMMARY", "-" * (19 if overview else 7)]
+    out += table(["Check", "Finding", "Count"], summary_rows(sections))
+    for s in sections:
+        section(f"{s.number}. {s.title.upper()}", s)
     return "\n".join(out) + "\n"
 
 
@@ -268,6 +281,149 @@ def pipeline_view(paths):
             yield path, "/".join(parts[:2]), parts[1:]
         else:
             yield path, parts[0], parts
+
+
+# ---------------------------------------------------------------- what is there
+
+def photo_records(photo_dir, sites):
+    """
+    {folder: {path: record}} of the photos in user_photos/ and originals/, read
+    as the nightly photo run reads them; its cache saves reading them again.
+    """
+    import nightly_photos as np         # here because it imports this module
+
+    cache_file = photo_dir / "nightly-photos-cache.json"
+    cache = np.load_json(cache_file)    # not saved: this report changes nothing
+    names = {nfc(" ".join(str(r["name"]).split())) for r in sites if not blank(r["name"])}
+    found = {}
+    for key, folder in (("users", "user_photos"), ("originals", "originals")):
+        if (photo_dir / folder).is_dir():
+            records = np.read_photos(photo_dir / folder, cache.get(key, {}), names)
+            found[key] = {p: r for p, r in records.items() if key == "users" or not in_old_folder(p)}
+    return found
+
+
+def inventory(photo_dir, sites, villages, references, records, derivatives, authors):
+    """
+    The sections that go ahead of the findings: what the three photo folders
+    hold, what did match, and the authors, subjects and sites in use.
+    derivatives is {path: size}.
+    """
+    from nightly_photos import author_known, subject_label, user_of
+
+    photos = {k: {p: r for p, r in found.items() if "other" not in r} for k, found in records.items()}
+    users, originals = photos.get("users", {}), photos.get("originals", {})
+    images = [p for p in derivatives if is_image(p)]
+    visits = defaultdict(set)           # site name -> Site_Date
+    for r in sites:
+        if not blank(r["name"]):
+            visits[nfc(" ".join(str(r["name"]).split()))].add(str(day_of(r["date"]) or ""))
+
+    def of(n, total):
+        return [f"{n:,}", f"{total:,}", f"{100 * n // total}%" if total else ""]
+
+    def size(folder, paths):
+        total = 0
+        for p in paths:
+            try:
+                total += os.path.getsize(photo_dir / folder / p)
+            except OSError:
+                pass
+        return f"{total / 1e9:,.1f}"
+
+    held = Section("", "What is in the photo folders")
+    rows = []
+    for label, key, folder in (("users/", "users", "user_photos"), ("originals/", "originals", "originals")):
+        if key not in records:
+            held.note(f"{label} not counted: there is no {folder} folder.")
+            continue
+        found = records[key]
+        groups = ({user_of(p) for p in found} if key == "users"
+                  else {p.split("/")[0] for p in found if "/" in p})
+        rows.append([label, f"{len(found):,}", f"{len(photos[key]):,}", size(folder, found),
+                     f"{len(groups):,} " + ("users" if key == "users" else "site folders")])
+    tops = {p.split("/")[0] for p in derivatives if "/" in p}
+    rows.append(["derivatives/", f"{len(derivatives):,}", f"{len(images):,}",
+                 f"{sum(derivatives.values()) / 1e9:,.1f}", f"{len(tops):,} site folders"])
+    held.table("Folders", ["Folder", "Files", "Photos or images", "GB", "In"], rows)
+    held.table("Photos with each kind of metadata", ["Folder", "Photos", "Author", "Title", "Subject", "Date",
+                                                     "Author, title and subject"],
+               [[f"{k}/", f"{len(found):,}",
+                 *[f"{sum(bool(r['meta'][f]) for r in found.values()):,}"
+                   for f in ("author", "title", "subject", "date")],
+                 f"{sum(all(r['meta'][f] for f in ('author', 'title', 'subject')) for r in found.values()):,}"]
+                for k, found in photos.items()])
+
+    matched = Section("", "What matched")
+    rows = []
+    for key, found in photos.items():
+        metas = [r["meta"] for r in found.values()]
+        for label, field, good in (
+                ("author is in the list", "author", lambda m: author_known(m["author"], authors)),
+                ("title names a site", "title", lambda m: m["title"] in visits),
+                ("subject is in the list", "subject", lambda m: subject_label(m["subject"]))):
+            have = [m for m in metas if m[field]]
+            rows.append([f"{key}/ photos whose {label}", *of(sum(bool(good(m)) for m in have), len(have))])
+        have = [m for m in metas if m["date"] and visits.get(m["title"], set()) - {""}]
+        rows.append([f"{key}/ photos dated on the site visit",
+                     *of(sum(m["date"] in visits[m["title"]] for m in have), len(have))])
+    if originals:
+        folders = [SITE_FOLDER.match(f) for f in {p.split("/")[0] for p in records["originals"] if "/" in p}]
+        rows.append(["originals/ site folders naming a site",
+                     *of(sum(bool(m) and m.group(4).strip() in visits for m in folders), len(folders))])
+        pairs, missing, _ = match_originals(records["originals"], derivatives)
+        made = len(set(pairs.values()))
+        rows.append(["originals/ images with a derivative", *of(made, made + len(missing))])
+    matched.table("Photos and folders", ["What", "Matched", "Out of", "Percent"], rows)
+
+    exact = {r["name"] for r in sites if not blank(r["name"])}
+    rows = [[f"{table}: rows whose Site_Name is in tblSite",
+             *of(sum(n for v, n in values if v in exact), sum(n for v, n in values if not blank(v)))]
+            for table, values in references.items()]
+    rows.append(["Sites with a village", *of(sum(not blank(r["village"]) for r in sites), len(sites))])
+    known = {v for _, v in villages if not blank(v)}
+    rows.append(["Villages with a site", *of(len(known & {r["village"] for r in sites}), len(known))])
+    pictured = {folder for _, folder, _ in pipeline_view(derivatives)}
+    pictured = {m.group(4).strip() if (m := SITE_FOLDER.match(f)) else f.split("/")[-1].strip()
+                for f in pictured}
+    rows.append(["Sites with images in derivatives/",
+                 *of(sum(str(r["name"] or "").strip() in pictured for r in sites), len(sites))])
+    matched.table("Database", ["What", "Matched", "Out of", "Percent"], rows)
+
+    def used(field):
+        return {k: Counter(r["meta"][field] for r in found.values()) for k, found in
+                (("users", users), ("originals", originals))}
+
+    def by_use(counts):
+        values = {v for c in counts.values() for v in c if v}
+        return sorted(values, key=lambda v: (-sum(c[v] for c in counts.values()), v))
+
+    def numbers(value, counts):
+        return [f"{c[value]:,}" for c in counts.values()]
+
+    who = Section("", "Authors, subjects and sites in use")
+    counts = used("author")
+    who.table("Authors", ["Author, as written", "users/", "originals/", "In the list"],
+              [[v, *numbers(v, counts), "yes" if author_known(v, authors) else "no"] for v in by_use(counts)]
+              + ([["(no author)", *numbers("", counts), ""]] if any(c[""] for c in counts.values()) else []))
+    counts = used("subject")
+    types = Counter(parts[1] for _, _, parts in pipeline_view(derivatives) if len(parts) > 2)
+    rows = [[v, *numbers(v, counts), f"{types.pop(v, 0):,}", "yes" if subject_label(v) else "no"]
+            for v in by_use(counts)]
+    rows += [[v, "0", "0", f"{n:,}", "yes" if subject_label(v) else "no"] for v, n in sorted(types.items())]
+    if any(c[""] for c in counts.values()):
+        rows.append(["(no subject)", *numbers("", counts), "", ""])
+    who.table("Subjects", ["Subject", "users/", "originals/", "derivatives/ folder", "In the list"], rows)
+    counts = used("title")
+    folders = Counter()
+    for _, folder, _ in pipeline_view(derivatives):
+        match = SITE_FOLDER.match(folder)
+        folders[match.group(4).strip() if match else folder.split("/")[-1].strip()] += 1
+    rows = [[v, *numbers(v, counts), f"{folders[v]:,}"] for v in sorted(visits)
+            if folders[v] or any(c[v] for c in counts.values())]
+    who.table("Sites with photos", ["Site_Name", "users/ (by title)", "originals/ (by title)",
+                                    "derivatives/ (by folder)"], rows)
+    return [held, matched, who]
 
 
 # ---------------------------------------------------------------- the checks
@@ -643,7 +799,7 @@ def main():
               f"Photo folders: {args.photo_dir}",
               f"Sites checked: {len(sites)} ({set_aside} tablet records not accepted are left out)"]
 
-    trees, hidden = {}, {}
+    trees, hidden, overview = {}, {}, []
     absent = [n for n in ("originals", "derivatives") if not (args.photo_dir / n).is_dir()]
     if absent:
         header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
@@ -672,10 +828,14 @@ def main():
                      check_trees(trees["originals"], trees["derivatives"], hidden, old_derivatives,
                                  args.photo_dir / "derivatives", on_disk),
                      check_workarounds(trees)]
+        import nightly_photos
+        authors = nightly_photos.tomllib.loads(nightly_photos.AUTHORS_FILE.read_text(encoding="utf-8"))
+        overview = inventory(args.photo_dir, sites, villages, references,
+                             photo_records(args.photo_dir, sites), trees["derivatives"], authors)
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name, render in (("validation.md", markdown), ("validation.txt", plain_text)):
-        (args.out / name).write_text(render(header, sections), encoding="utf-8", errors="replace")
+        (args.out / name).write_text(render(header, sections, overview), encoding="utf-8", errors="replace")
     for row in summary_rows(sections):
         print(f"{row[0]}  {row[2]:>7}  {row[1]}")
     print(f"written: {args.out / 'validation.md'} and {args.out / 'validation.txt'}")

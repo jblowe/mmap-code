@@ -50,6 +50,10 @@ The last step of the pipeline, `validate_database.py`, writes
 `reports/validation.md` and `reports/validation.txt` (not in git). It only
 reads. To run it by itself: `./update_mmap.sh --validate`.
 
+It opens with what is in `users/`, `originals/` and `derivatives/`, what did
+match (photos, folders and database rows), and the authors, subjects and sites
+in use. The findings follow.
+
 It checks site names used by other tables, village names, names that should be
 unique, how image folders match sites and `IMAGE_TYPES`, `originals/`
 against `derivatives/` on the machine it runs on, and which folders still rely

@@ -56,6 +56,31 @@ class Rules(unittest.TestCase):
             self.assertEqual(np.problems(photo(subject="Studio bag shot", date=date), SITES), [])
 
 
+class Inventory(unittest.TestCase):
+    def test_overview_comes_before_the_findings(self):
+        import validate_database as vd
+        sites = [{"no": 1, "name": "Tham Din", "short": "TD", "village": "Ban A", "date": "2026-12-03"}]
+        records = {"users": {"2026/Joyce/a.jpg": photo()},
+                   "originals": {"2026_12_03 Tham Din/Feature/a.jpg": photo(),
+                                 "2026_12_03 Tham Din/Feature/b.jpg": photo(author="Nobody", subject="")}}
+        derivatives = {"2026_12_03 Tham Din/Feature/a.jpg": 10}
+        with tempfile.TemporaryDirectory() as folder:
+            overview = vd.inventory(Path(folder), sites, [(1, "Ban A"), (2, "Ban B")],
+                                    {"tblLaoBags": [("Tham Din", 3), ("Elsewhere", 1)]},
+                                    records, derivatives, AUTHORS)
+        report = vd.markdown(["Report"], [vd.Section(1, "Findings")], overview)
+        self.assertLess(report.index("## What matched"), report.index("## Summary of findings"))
+        for row in ("| originals/ photos whose author is in the list | 1 | 2 | 50% |",
+                    "| tblLaoBags: rows whose Site_Name is in tblSite | 3 | 4 | 75% |",
+                    "| Villages with a site | 1 | 2 | 50% |",
+                    "| originals/ images with a derivative | 1 | 2 | 50% |",
+                    "| Nobody | 0 | 1 | no |",
+                    "| Feature | 1 | 1 | 1 | yes |",
+                    "| Tham Din | 1 | 2 | 1 |"):
+            self.assertIn(row, report)
+        self.assertIn("WHAT MATCHED", vd.plain_text(["Report"], [], overview))
+
+
 class UserFolders(unittest.TestCase):
     def test_the_level_above_the_user_is_ignored(self):
         users = {"2025-2026 photos downloads/Joyce/d/a.jpg": photo(),
