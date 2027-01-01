@@ -768,8 +768,8 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
     s.table("Originals with no derivative", ["File"], [[p] for p in missing])
     s.note("A derivative with no original at the same path is compared, by content, with those "
            "that have one. A leftover copy is identical to one of them: the photo was moved or its "
-           "folder renamed. The pipeline moves these to derivatives-removed/. No matching "
-           "original means no identical copy: the original is gone, or has changed since.")
+           "folder renamed. No matching original means no identical copy: the original is gone, or "
+           "has changed since. The pipeline moves both kinds to derivatives-removed/.")
     s.table("Derivatives with no matching original", ["Site folder", "File"],
             [p.split("/", 1) if "/" in p else ["(top level)", p] for p in nowhere])
     s.table("Leftover copies", ["What", "Count"], [

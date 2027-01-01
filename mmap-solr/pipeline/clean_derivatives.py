@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Moves leftover copies out of derivatives/.
+Moves derivatives that no longer have an original out of derivatives/.
 
-When a photo is moved or its folder renamed in originals/, building derivatives
-makes it at the new path and leaves the old one, so the catalog shows both. A
-derivative with no original at its path that shows the same picture as one that
-has an original is such a leftover (metadata is not compared). It is moved to derivatives-removed/,
-under the same path, not deleted. Everything else stays, including anything
-whose only original is under Old- or is gone.
+originals/ is a copy of Box sites/, and derivatives/ feeds the Site Catalog.
+When a photo is deleted, moved, renamed or replaced under another name, building
+derivatives makes what is new and leaves the old derivative, so the catalog
+would go on showing it. Any derivative with no original at its path is moved to
+derivatives-removed/, under the same path, not deleted.
+
+Old-* and extra_maps/ in derivatives/ are left alone: the catalog shows neither.
+Nothing is moved if originals/ holds no images, or if there is more to move than
+--max-moves, as when originals/ is incomplete.
 
 Run after build_derivatives.sh:
-    python3 clean_derivatives.py PHOTO_DIR [--dry-run]
+    python3 clean_derivatives.py PHOTO_DIR [--dry-run] [--max-moves N]
 """
 
 import argparse
@@ -19,36 +22,21 @@ import os
 import sys
 from pathlib import Path
 
-from validate_database import identical_files, in_old_folder, is_image, match_originals, read_tree
+from validate_database import in_old_folder, is_image, match_originals, read_tree
 
 
 def leftovers(photo_dir):
-    """[(leftover, identical derivative that stays)], as paths as they are on disk."""
+    """The derivatives with no original, as paths as they are on disk."""
     disk = {"originals": {}, "derivatives": {}}
     files = {name: read_tree(photo_dir / name, disk[name])[0] for name in disk}
-
-    def real(tree, path):
-        return photo_dir / tree / disk[tree].get(path, path)
-
-    def up_to_date(derivative, original):
-        """Not waiting to be remade: see build_derivatives.sh."""
-        try:
-            return (os.stat(real("originals", original)).st_ctime
-                    <= os.stat(real("derivatives", derivative)).st_mtime)
-        except OSError:
-            return False
-
     originals = {p: size for p, size in files["originals"].items() if not in_old_folder(p)}
+    if not any(map(is_image, originals)):
+        raise RuntimeError("originals/ holds no images")
     matched = match_originals(originals, files["derivatives"])[0]
-    # not extra_maps/: the catalog never shows it, so a copy there does not replace one it does show
-    keepers = {p: files["derivatives"][p] for p, original in matched.items()
-               if not p.startswith("extra_maps/") and up_to_date(p, original)}
-    orphans = {p: size for p, size in files["derivatives"].items()
-               if p not in matched and is_image(p) and not in_old_folder(p)
-               and not p.startswith("extra_maps/")}
-    copies = identical_files(orphans, keepers, photo_dir / "derivatives", disk["derivatives"])
-    return [(real("derivatives", p), real("derivatives", found[0]))
-            for p, found in sorted(copies.items()) if found]
+    return [photo_dir / "derivatives" / disk["derivatives"].get(p, p)
+            for p in sorted(files["derivatives"])
+            if p not in matched and is_image(p) and not in_old_folder(p)
+            and not p.startswith("extra_maps/")]
 
 
 def move_aside(path, root, removed):
@@ -69,25 +57,31 @@ def move_aside(path, root, removed):
         folder = folder.parent
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("photo_dir", type=Path)
-    parser.add_argument("--dry-run", action="store_true", help="list the leftovers, move nothing")
-    args = parser.parse_args()
+    parser.add_argument("--dry-run", action="store_true", help="list them, move nothing")
+    parser.add_argument("--max-moves", type=int, default=1000, help="stop rather than move more than this")
+    args = parser.parse_args(argv)
     root, removed = args.photo_dir / "derivatives", args.photo_dir / "derivatives-removed"
     for folder in (args.photo_dir / "originals", root):
         if not folder.is_dir():
             sys.exit(f"ERROR: no folder {folder}")
 
-    found = leftovers(args.photo_dir)
-    for path, keeper in found:
-        verb = "would move" if args.dry_run else "moving"
-        line = f"{verb}: {path.relative_to(root)}  (same as {keeper.relative_to(root)})"
+    try:
+        found = leftovers(args.photo_dir)
+    except RuntimeError as error:
+        sys.exit(f"ERROR: {error}; nothing moved")
+    if len(found) > args.max_moves and not args.dry_run:
+        sys.exit(f"ERROR: {len(found):,} derivatives have no original, over the limit of "
+                 f"{args.max_moves:,}; nothing moved. Check originals/, then raise --max-moves.")
+    for path in found:
+        line = f"{'would move' if args.dry_run else 'moving'}: {path.relative_to(root)}"
         print(line.encode("utf-8", "replace").decode("utf-8"))
         if not args.dry_run:
             move_aside(path, root, removed)
     done = "would be moved" if args.dry_run else "moved"
-    print(f"{len(found):,} leftover copies {done} to {removed}")
+    print(f"{len(found):,} derivatives with no original {done} to {removed}")
 
 
 if __name__ == "__main__":
