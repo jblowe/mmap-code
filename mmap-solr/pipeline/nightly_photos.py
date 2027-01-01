@@ -37,7 +37,7 @@ from pathlib import Path
 from csv_to_postgres import _import_psycopg
 from generate_site_catalog import IMAGE_TYPES
 from load_tablet_sites import day_of
-from validate_database import LONG_LIST, SITE_FOLDER, Section, closest, nfc, publish, summary_rows, write_reports
+from validate_database import SITE_FOLDER, Section, closest, nfc, publish, summary_rows, write_reports
 
 # Misc and Artifacts are older spellings, not to be used for new photos
 SUBJECTS = [label for label, _ in IMAGE_TYPES if label not in ("Misc", "Artifacts")]
@@ -169,14 +169,10 @@ def problems(record, sites):
         out.append("no subject")
     elif not subject_label(meta["subject"]):
         out.append("subject not in the list")
-    studio = meta["subject"] in STUDIO
-    if not meta["date"] and not studio:
+    if not meta["date"] and meta["subject"] not in STUDIO:
         out.append("no date")
-    if title in sites:
-        if not sites[title]:
-            out.append("site has no Site_Date")
-        elif meta["date"] and meta["date"] != sites[title] and not studio:
-            out.append("date differs from Site_Date")
+    if title in sites and not sites[title]:       # it names the site's folder
+        out.append("site has no Site_Date")
     return out
 
 
@@ -329,12 +325,6 @@ def carry_out(action, box, user_dir, replaced):
 
 # ---------------------------------------------------------------- the report
 
-def limited(section, title, headers, rows):
-    section.table(title, headers, rows[:LONG_LIST])
-    if len(rows) > LONG_LIST:
-        section.note(f"{len(rows) - LONG_LIST:,} more not listed.")
-
-
 def has_metadata(record):
     return any(record["meta"][f] for f in ("author", "title", "subject"))
 
@@ -359,10 +349,11 @@ def report_users(users, status):
                      sum(status[p][0] in ("to copy", "already in sites", "copied earlier") for p in paths)])
     s.table("Files and metadata, by user",
             ["User", "Files", "Photos", "Author", "Title", "Subject", "Date",
-             "Tagged", "Not tagged", "Complete"], rows)
+             "Tagged", "Not tagged", "Complete"], rows,
+            ["Total", *map(sum, list(zip(*rows))[1:])] if rows else None)
     waiting = Counter(why for path, whys in status.items() for why in whys
                       if whys[0] not in ("to copy", "already in sites", "copied earlier"))
-    s.table("Why photos are not copied (a photo can have several reasons)", ["Reason", "Files"],
+    s.table("Why photos do not appear in Site Catalog (a photo can have several reasons)", ["Reason", "Files"],
             [[why, n] for why, n in waiting.most_common()])
     photos = [r for r in users.values() if "other" not in r]
     s.count("Photos in user folders", len(photos))
@@ -371,7 +362,7 @@ def report_users(users, status):
 
 
 def report_originals(originals):
-    s = Section(2, "originals/")
+    s = Section(2, "Originals")
     photos = {p: r for p, r in originals.items() if "other" not in r}
     filled = Counter(sum(bool(r["meta"][f]) for f in ("author", "title", "subject"))
                      for r in photos.values())
@@ -387,7 +378,9 @@ def report_originals(originals):
         kinds[kind][0].add(parts[0])
         kinds[kind][1] += 1
     s.table("Subfolders of site folders, by type", ["Type", "Site folders", "Files"],
-            [[kind, len(found), n] for kind, (found, n) in sorted(kinds.items())])
+            [[kind if kind == "(no type folder)" or subject_label(kind) else kind + " *", len(found), n]
+             for kind, (found, n) in sorted(kinds.items())])
+    s.note("* not in the list of subjects")
     s.count("Files in originals/", len(originals))
     s.count("Photos in originals/ with no author, title or subject", filled[0])
     return s
@@ -400,8 +393,8 @@ def report_actions(actions, failed, dry_run):
     copied = [a for a in actions if a["upload"]]
     aside = [[p, a["dest"]] for a in actions for p in a["aside"]]
     will = "To be copied" if dry_run else "Copied"
-    limited(s, f"{will} into sites/", ["User photo", "To"], [[a["source"], a["dest"]] for a in copied])
-    limited(s, "To be set aside" if dry_run else "Set aside",
+    s.table(f"{will} into sites/", ["User photo", "To"], [[a["source"], a["dest"]] for a in copied])
+    s.table("To be set aside" if dry_run else "Set aside",
             ["Old copy in sites/", "Replaced by"], aside)
     if failed:
         s.table("Failed", ["User photo", "Error"], failed)
@@ -427,7 +420,7 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
     everything += [("originals/" + p, r) for p, r in sorted(originals.items()) if "other" not in r]
     for field, title, wrong, suggest in (
             ("author", "Author names not in the list", lambda v: not author_known(v, authors), None),
-            ("title", "Titles that name no site", lambda v: v not in sites,
+            ("title", "Photos with non-matching titles in users/ and originals/", lambda v: v not in sites,
              lambda v: closest(v, sorted(sites))),
             ("subject", "Subjects not in the list", lambda v: not subject_label(v), None)):
         found = defaultdict(list)
@@ -435,7 +428,7 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
             value = record["meta"][field]
             if value and wrong(value):
                 found[value].append(path)
-        limited(s, title, ["Value", "Photos", "Perhaps" if suggest else "First"],
+        s.table(title, ["Value", "Photos", "Perhaps" if suggest else "First"],
                 [[v, len(p), suggest(v) if suggest else p[0]] for v, p in sorted(found.items())])
         s.count(title, len(found))
 
@@ -449,12 +442,12 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
             disagree.append([path, "title", meta["title"]])
         if meta["subject"] and len(parts) > 2 and meta["subject"] != parts[1]:
             disagree.append([path, "subject", meta["subject"]])
-    limited(s, "Metadata in originals/ that disagrees with the folder", ["Photo", "Field", "Metadata"],
+    s.table("Metadata in originals/ that disagrees with the folder", ["Photo", "Field", "Metadata"],
             disagree)
-    limited(s, "Same picture, different metadata, in user folders (none copied)",
+    s.table("Same picture, different metadata, in user folders (none copied)",
             ["Photo", "Author", "Title", "Subject", "Date"],
             [["users/" + p, *[m[f] for f in FIELDS]] for group in conflicts for p, m in group])
-    limited(s, "Changed directly in sites/ since it was copied (left alone)",
+    s.table("Changed directly in sites/ since it was copied (left alone)",
             ["User photo", "Copied to", "Now"], changed)
 
     places = defaultdict(list)
@@ -462,10 +455,10 @@ def report_discrepancies(users, originals, status, conflicts, changed, sites, au
         if record.get("picture"):
             places[record["picture"]].append(path)
     repeated = [[p[0], len(p), ", ".join(p[1:])] for p in places.values() if len(p) > 1]
-    limited(s, "Same picture more than once in originals/", ["Photo", "Copies", "Also at"], repeated)
+    s.table("Same picture more than once in originals/", ["Photo", "Copies", "Also at"], repeated)
     hidden = ["users/" + p for p in users if Path(p).suffix.lower() in NOT_SHOWN]
     hidden += ["originals/" + p for p in originals if Path(p).suffix.lower() in NOT_SHOWN]
-    limited(s, "Photos the Site Catalog cannot show (HEIC)", ["Photo"], [[p] for p in sorted(hidden)])
+    s.table("Photos the Site Catalog cannot show (HEIC)", ["Photo"], [[p] for p in sorted(hidden)])
 
     s.count("Folders matching no site", len(no_site))
     s.count("Metadata disagreeing with the folder", len(disagree))

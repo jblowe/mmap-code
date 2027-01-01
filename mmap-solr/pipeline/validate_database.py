@@ -44,7 +44,6 @@ MADE_AS_JPG = {".pdf", ".tif"}
 CATALOG_FOLDERS = [label for label, _ in IMAGE_TYPES] + ["Map"]
 SHOWN_TYPES = {field[:-len("_THUMBNAILS_ss")] for _, field in IMAGE_TYPES} | {"Map"}
 SITE_FOLDER = re.compile(r"^(\d{4})[-_](\d{2})[-_](\d{2}) +(.+)$")
-LONG_LIST = 200
 # the workarounds in reload_sites_core.sh that make folder names fit: what the
 # folder path looks like, and what the pipeline does with it. Keep in step.
 WORKAROUNDS = [
@@ -80,9 +79,10 @@ class Section:
     def note(self, text):
         self.blocks.append(("note", text))
 
-    def table(self, title, headers, rows):
+    def table(self, title, headers, rows, totals=None):
         """A table with a heading; says "none" when there are no rows."""
-        self.blocks.append(("table", title, headers, [[str(c) for c in r] for r in rows]))
+        self.blocks.append(("table", title, headers, [[str(c) for c in r] for r in rows],
+                            [str(c) for c in totals] if totals else None))
 
     def names(self, title, names):
         self.blocks.append(("names", title, list(names)))
@@ -110,9 +110,9 @@ def markdown(header, sections, overview=()):
             if block[0] == "note":
                 out.append(block[1])
             elif block[0] == "table":
-                _, title, headers, rows = block
+                _, title, headers, rows, totals = block
                 out.extend([f"### {title} ({len(rows)})", ""])
-                out.extend(table(headers, rows) if rows else ["None."])
+                out.extend(table(headers, rows + ([totals] if totals else [])) if rows else ["None."])
             else:
                 _, title, names = block
                 out.extend([f"### {title} ({len(names)})", "", ", ".join(names) or "None."])
@@ -173,7 +173,8 @@ def text_table(headers, rows):
     for i in columns:
         if numeric[i]:
             widths[i] = max([width(w) for w in headers[i].split()] + [width(r[i]) for r in rows])
-    gap = " " * (1 if len(headers) > 7 else 2)     # many columns: close them up
+    # close the columns up when the table would not otherwise fit
+    gap = " " * (1 if sum(widths) + 2 * len(headers) > WIDTH else 2)
     room = WIDTH - 2 - len(gap) * (len(headers) - 1)
     while sum(widths) > room:
         wide = [i for i in columns if not numeric[i] and widths[i] > 8]
@@ -207,9 +208,10 @@ def plain_text(header, sections, overview=()):
             if block[0] == "note":
                 out.extend(wrap(block[1], WIDTH))
             elif block[0] == "table":
-                _, heading, headers, rows = block
+                _, heading, headers, rows, totals = block
                 out.extend(wrap(f"{heading} ({len(rows)})", WIDTH))
-                out.extend(text_table(headers, rows) if rows else ["  None."])
+                out.extend(text_table(headers, rows + ([totals] if totals else [])) if rows
+                           else ["  None."])
             else:
                 _, heading, names = block
                 out.extend(wrap(f"{heading} ({len(names)})", WIDTH))
@@ -443,7 +445,7 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
     matched.table("Photos and folders", ["What", "Matched", "Out of", "Percent"], rows)
 
     exact = {r["name"] for r in sites if not blank(r["name"])}
-    rows = [[f"{table}: rows whose Site_Name is in tblSite",
+    rows = [[f"{table}: Site_Name is in tblSite",
              *of(sum(n for v, n in values if v in exact), sum(n for v, n in values if not blank(v)))]
             for table, values in references.items()]
     rows.append(["Sites with a village", *of(sum(not blank(r["village"]) for r in sites), len(sites))])
@@ -469,10 +471,14 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
 
     who = Section("", "Authors, subjects and sites in use")
     counts = used("author")
-    who.table("Authors", ["Author, as written", "users/", "originals/", "In the list"],
-              [[v, *numbers(v, counts), "yes" if author_known(v, authors) else "no"]
-               for v in sorted(by_use(counts), key=lambda v: (v.casefold(), v))]
-              + ([["(no author)", *numbers("", counts), ""]] if any(c[""] for c in counts.values()) else []))
+    values = by_use(counts)
+    listed = [[v, *numbers(v, counts), "yes" if author_known(v, authors) else "no"] for v in values]
+    listed += [[" ".join(full.split()), "0", "0", "yes"] for key, full in authors.items()
+               if not any(author_known(v, {key: full}) for v in values)]
+    listed.sort(key=lambda row: (row[0].casefold(), row[0]))
+    if any(c[""] for c in counts.values()):
+        listed.append(["(no author)", *numbers("", counts), ""])
+    who.table("Authors", ["Author, as written", "users/", "originals/", "In list"], listed)
     counts = used("subject")
     types = Counter(parts[1] for _, _, parts in pipeline_view(derivatives) if len(parts) > 2)
     rows = [[v, *numbers(v, counts), f"{types.pop(v, 0):,}", "yes" if subject_label(v) else "no"]
@@ -490,6 +496,8 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
             if folders[v] or any(c[v] for c in counts.values())]
     who.table("Sites with photos", ["Site_Name", "users/ (by title)", "originals/ (by title)",
                                     "derivatives/ (by folder)"], rows)
+    shown = {row[0] for row in rows}
+    who.table("Sites without photos", ["Site_Name"], [[v] for v in sorted(names) if v not in shown])
     return [held, matched, who]
 
 
@@ -509,7 +517,7 @@ def check_references(sites, references):
         for value, n in sorted(missing, key=lambda x: (-x[1], x[0])):
             unmatched.append([table, value, f"{n:,}", closest(value, known)])
     s.count("Site_Name values not in tblSite", len(total_names))
-    s.count("Rows using them", total_rows)
+    s.count("Records using site names not in tblSite", total_rows)
     s.table("Tables checked", ["Table", "Rows", "Blank Site_Name", "Rows not matching"], overview)
     s.table("Values not in tblSite", ["Table", "Site_Name", "Rows", "Perhaps"], unmatched)
     s.note("A match must be exact. Columns called Site, which mostly hold short codes, "
@@ -559,34 +567,27 @@ def check_folders(sites, derivatives, originals):
         if match and "/" in path:
             dated[match.group(4).strip()].add(path.split("/")[0])
 
-    bad_name, no_site, wrong_date, pictured = [], [], [], set()
+    bad_name, no_site, pictured = [], [], set()
     for folder, n in sorted(images.items()):
         match = SITE_FOLDER.match(folder)
         if match:
-            date = "-".join(match.groups()[:3])
             name = match.group(4).strip()
         else:
-            date, name = None, folder.split("/")[-1].strip()
+            name = folder.split("/")[-1].strip()
             bad_name.append([folder, f"{n:,}", *suggested_folder(name, by_name, dated)])
         if name not in by_name:
             no_site.append([folder, f"{n:,}", closest(name, sorted(by_name))])
             continue
         pictured.add(name)
-        dates = {str(day_of(r["date"]) or "none") for r in by_name[name]}
-        if date and date not in dates:
-            wrong_date.append([folder, ", ".join(sorted(dates)), f"{n:,}"])
     unpictured = [str(r["name"]) for r in sites if str(r["name"] or "").strip() not in pictured]
     unreadable = [[r["no"], str(r["name"]), str(r["date"] or "")] for r in sites if not day_of(r["date"])]
 
     s.count("Folders naming no site", len(no_site))
-    s.count("Folders whose date differs from Site_Date", len(wrong_date))
     s.count("Folders not named 'date site'", len(bad_name))
     s.count("Sites with no images", len(unpictured))
     s.count("Sites with no readable Site_Date", len(unreadable))
-    s.note("Folders in derivatives/. The catalog matches them to sites by name alone, so a "
-           "wrong date does not stop images appearing, but a wrong name does.")
+    s.note("Folders in derivatives/. The catalog matches them to sites by name alone.")
     s.table("Folders naming no site (images not shown)", ["Folder", "Images", "Perhaps"], no_site)
-    s.table("Name matches, date does not", ["Folder", "Site_Date", "Images"], wrong_date)
     s.table("Folders not named 'date site'", ["Folder", "Images", "Suggested name", "From"], bad_name)
     s.table("Sites with no readable Site_Date", ["Record_No", "Site_Name", "Site_Date"], unreadable)
     s.names("Sites with no images", unpictured)
@@ -751,11 +752,6 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
     empty = [["originals", p] for p, size in originals.items() if size == 0]
     empty += [["derivatives", p] for p, size in derivatives.items() if size == 0]
 
-    def limited(rows, width):
-        if len(rows) <= LONG_LIST:
-            return rows
-        return rows[:LONG_LIST] + [[f"... and {len(rows) - LONG_LIST:,} more"] + [""] * (width - 1)]
-
     moved = {p: copies for p, copies in here.items() if copies}     # the leftover copies
     elsewhere = sum(all(c.split("/")[0] != p.split("/")[0] for c in copies) for p, copies in moved.items())
     nowhere = [p for p in unfound if not in_old[p]]
@@ -768,22 +764,22 @@ def check_trees(originals, derivatives, hidden, old_derivatives, root, on_disk):
     s.count("Hidden files (not .DS_Store)", sum(len(h) for h in hidden.values()))
     s.note(f"originals/ has {len(originals):,} files and derivatives/ has {len(derivatives):,}. "
            "A .pdf or .tif original counts as matched by a .jpg derivative.")
-    s.table("Zero-length files", ["Tree", "File"], limited(empty, 2))
-    s.table("Originals with no derivative", ["File"], limited([[p] for p in missing], 1))
+    s.table("Zero-length files", ["Tree", "File"], empty)
+    s.table("Originals with no derivative", ["File"], [[p] for p in missing])
     s.note("A derivative with no original at the same path is compared, by content, with those "
            "that have one. A leftover copy is identical to one of them: the photo was moved or its "
            "folder renamed. The pipeline moves these to derivatives-removed/. No matching "
            "original means no identical copy: the original is gone, or has changed since.")
     s.table("Derivatives with no matching original", ["Site folder", "File"],
-            limited([p.split("/", 1) if "/" in p else ["(top level)", p] for p in nowhere], 2))
+            [p.split("/", 1) if "/" in p else ["(top level)", p] for p in nowhere])
     s.table("Leftover copies", ["What", "Count"], [
         ["Files", f"{len(moved):,}"],
         ["Folders they are in", f"{len({os.path.dirname(p) for p in moved}):,}"],
         ["Site folders", f"{len({p.split('/')[0] for p in moved}):,}"],
         ["Files whose photo is now under another site folder", f"{elsewhere:,}"]] if moved else [])
-    s.table("Files in originals/ that are not images", ["File"], limited([[p] for p in other], 1))
+    s.table("Files in originals/ that are not images", ["File"], [[p] for p in other])
     s.table("Hidden files", ["Tree", "File"],
-            limited([[tree, p] for tree, paths in hidden.items() for p in paths], 2))
+            [[tree, p] for tree, paths in hidden.items() for p in paths])
     return s
 
 

@@ -80,7 +80,7 @@ A photo is copied into `sites/` when it has all of:
 | Author | Authors / Artist | filled in; a name not in `photo-pipeline/mmap-names.toml` is reported |
 | Title | Title | a `Site_Name` in `tblSite` |
 | Subject | Subject | one of `IMAGE_TYPES`, except `Misc` and `Artifacts` |
-| Date | Date taken | the `Site_Date` of that site; not checked for `Studio bag shot` and `Studio artifact shot` |
+| Date | Date taken | filled in, except for `Studio bag shot` and `Studio artifact shot`; it need not be the date of the site visit |
 
 Names must match exactly, including case. The folder date comes from `Site_Date`.
 The first run leaves every picture already in `sites/` where it is; only a later

@@ -33,7 +33,6 @@ class Rules(unittest.TestCase):
                             (dict(subject=""), "no subject"),
                             (dict(subject="Misc"), "subject not in the list"),
                             (dict(date=""), "no date"),
-                            (dict(date="2026-12-04"), "date differs from Site_Date"),
                             (dict(title="No Date"), "site has no Site_Date")):
             self.assertEqual(np.problems(photo(**change), SITES), [why], change)
 
@@ -52,9 +51,10 @@ class Rules(unittest.TestCase):
         self.assertEqual(np.problems(photo(title="tham din"), SITES), ["title names no site"])
         self.assertFalse(np.author_known("joyce white", AUTHORS))
 
-    def test_studio_shots_need_not_be_dated_at_the_visit(self):
+    def test_photos_need_not_be_dated_at_the_visit(self):
         for date in ("2027-02-05", ""):
             self.assertEqual(np.problems(photo(subject="Studio bag shot", date=date), SITES), [])
+        self.assertEqual(np.problems(photo(date="2027-02-05"), SITES), [])
 
 
 class Inventory(unittest.TestCase):
@@ -72,7 +72,7 @@ class Inventory(unittest.TestCase):
         report = vd.markdown(["Report"], [vd.Section(1, "Findings")], overview)
         self.assertLess(report.index("## What matched"), report.index("## DISCREPANCIES NOTED IN DATABASE AND IN PHOTOS"))
         for row in ("| originals/ photos whose author is in the list | 1 | 2 | 50% |",
-                    "| tblLaoBags: rows whose Site_Name is in tblSite | 3 | 4 | 75% |",
+                    "| tblLaoBags: Site_Name is in tblSite | 3 | 4 | 75% |",
                     "| Villages with a site | 1 | 2 | 50% |",
                     "| originals/ images with a derivative | 1 | 2 | 50% |",
                     "| Nobody | 0 | 1 | no |",
@@ -83,6 +83,17 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("site visit", report)
         authors = report[report.index("### Authors"):report.index("### Subjects")]
         self.assertLess(authors.index("| Joyce White |"), authors.index("| Nobody |"))
+        unused = vd.inventory(Path("."), sites, [], {}, records, derivatives,
+                              dict(AUTHORS, PONG="Pong"))[2]
+        self.assertIn(["Pong", "0", "0", "yes"], unused.blocks[0][3])
+
+    def test_totals_are_shown_but_not_counted(self):
+        import validate_database as vd
+        s = vd.Section(1, "Users")
+        s.table("By user", ["User", "Files"], [["JB", 14]], ["Total", 14])
+        for text in (vd.markdown(["R"], [s]), vd.plain_text(["R"], [s])):
+            self.assertIn("By user (1)", text)
+            self.assertIn("Total", text)
 
     def test_text_report_fits_a4(self):
         import validate_database as vd
