@@ -503,6 +503,62 @@ def inventory(photo_dir, sites, villages, references, records, derivatives, auth
 
 # ---------------------------------------------------------------- the checks
 
+def check_agreement(sites, originals_dir):
+    """
+    The database against the folders of originals/, name for name: nothing is
+    trimmed, re-cased or otherwise made to fit.
+    """
+    s = Section(1, "Agreement between database and photo folders")
+    subjects = [label for label, _ in IMAGE_TYPES if label not in ("Misc", "Artifacts")] + ["Map"]
+    dates = defaultdict(set)        # Site_Name, exactly as stored -> its Site_Date
+    for r in sites:
+        if not blank(r["name"]):
+            dates[r["name"]].add(str(day_of(r["date"]) or "none"))
+
+    def folders(path):
+        return sorted(e.name for e in os.scandir(path) if e.is_dir() and not e.name.startswith("."))
+
+    tops, types, deeper, loose = [], [], [], []
+    for top in folders(originals_dir):
+        if top.lower().startswith("old-"):
+            continue
+        match = re.fullmatch(r"([0-9]{4})_([0-9]{2})_([0-9]{2}) (.+)", top)
+        name = match.group(4) if match else None
+        if not match:
+            tops.append([top, "not 'YYYY_MM_DD Site_Name'", ""])
+        elif name not in dates:
+            tops.append([top, "no site of exactly this name", closest(name, sorted(dates))])
+        elif "-".join(match.groups()[:3]) not in dates[name]:
+            tops.append([top, "date is not the Site_Date", ", ".join(sorted(dates[name]))])
+        site = originals_dir / top
+        files = sum(e.is_file() and not e.name.startswith(".") for e in os.scandir(site))
+        if files:
+            loose.append([top, f"{files:,}"])
+        for sub in folders(site):
+            if sub not in subjects:
+                types.append([top, sub])
+            deeper += [[top, f"{sub}/{below}"] for below in folders(site / sub)]
+
+    untidy = [[str(r["no"]), repr(r["name"])] for r in sites if not blank(r["name"]) and (
+        r["name"] != " ".join(r["name"].split()) or r["name"] != nfc(r["name"])
+        or re.search(r'[\\/:*?"<>|]', r["name"]))]
+    stored = [os.path.relpath(os.path.join(folder, name), originals_dir)
+              for folder, dirs, files in os.walk(originals_dir) for name in dirs + files
+              if name != nfc(name)]
+
+    for what, headers, rows in (
+            ("Site folders that do not match a site", ["Folder", "Why", "Perhaps / Site_Date"], tops),
+            ("Type folders not in the list", ["Site folder", "Type folder"], types),
+            ("Folders inside a type folder", ["Site folder", "Folder"], deeper),
+            ("Site folders with files outside a type folder", ["Site folder", "Files"], loose),
+            ("Site names a folder cannot match exactly", ["Record_No", "Site_Name"], untidy),
+            ("File or folder names not in standard Unicode form", ["Path"], [[p] for p in stored])):
+        s.count(what, len(rows))
+        s.table(what, headers, rows)
+    s.note("Names must be the same, character for character. Type folders: " + ", ".join(subjects) + ".")
+    return s
+
+
 def check_references(sites, references):
     s = Section(1, "Site names used in other tables")
     known = sorted({r["name"] for r in sites if not blank(r["name"])})
@@ -597,25 +653,32 @@ def check_folders(sites, derivatives, originals):
 def check_unique(sites, villages):
     s = Section(4, "Names that should be unique")
 
-    def repeated(rows):
+    def grouped(rows, key):
         groups = defaultdict(list)
         for number, value in rows:
             if not blank(value):
-                groups[plain_name(value)].append((number, value))
+                groups[key(value)].append((number, value))
+        return [g for _, g in sorted(groups.items()) if len(g) > 1]
+
+    def listed(groups):
         return [[" / ".join(sorted({v for _, v in g})), ", ".join(str(n) for n, _ in g)]
-                for _, g in sorted(groups.items()) if len(g) > 1]
+                for g in groups]
 
     for title, rows in (("tblSite.Site_Name", [(r["no"], r["name"]) for r in sites]),
                         ("tblSite.Site_Short", [(r["no"], r["short"]) for r in sites]),
                         ("tblVillage.Village_Name", villages)):
-        found = repeated(rows)
-        s.count(f"Repeated {title}", len(found))
-        s.table(f"Repeated {title}", ["Value", "Record_No"], found)
+        same = listed(grouped(rows, str))
+        alike = listed(g for g in grouped(rows, plain_name) if len({v for _, v in g}) > 1)
+        s.count(f"Repeated {title}", len(same))
+        s.count(f"Look-alike {title}", len(alike))
+        s.table(f"Repeated {title}", ["Value", "Record_No"], same)
+        s.table(f"Look-alike {title}", ["Values", "Record_No"], alike)
     for column, key in (("Site_Name", "name"), ("Site_Short", "short")):
         empty = [f"{r['no']} {r['name'] or ''}".strip() for r in sites if blank(r[key])]
         s.count(f"Sites with no {column}", len(empty))
         s.names(f"Sites with no {column} (Record_No, name)", empty)
-    s.note("Names differing only in case, spaces or punctuation count as the same.")
+    s.note("Repeated values are identical. Look-alike values differ only in case, spaces or "
+           "punctuation: they are different names, and one may be a misspelling.")
     return s
 
 
@@ -866,7 +929,8 @@ def main():
     trees, hidden, overview = {}, {}, []
     absent = [n for n in ("originals", "derivatives") if not (args.photo_dir / n).is_dir()]
     if absent:
-        header.append(f"NOT CHECKED: checks 3, 5, 6 and 7. No {' or '.join(absent)} folder.")
+        header.append(f"NOT CHECKED: folder agreement, images, image types, originals against "
+                      f"derivatives and workarounds. No {' or '.join(absent)} folder.")
         sections.append(check_unique(sites, villages))
     else:
         ignored, on_disk, old_derivatives = [], {}, {}
@@ -896,6 +960,11 @@ def main():
         authors = nightly_photos.tomllib.loads(nightly_photos.AUTHORS_FILE.read_text(encoding="utf-8"))
         overview = inventory(args.photo_dir, sites, villages, references,
                              photo_records(args.photo_dir, sites), trees["derivatives"], authors)
+
+    if (args.photo_dir / "originals").is_dir():
+        sections.insert(0, check_agreement(sites, args.photo_dir / "originals"))
+    for number, s in enumerate(sections, 1):
+        s.number = number
 
     written = write_reports(args.out, "site_photo_and_database_review", header, sections, overview)
     for row in summary_rows(sections):

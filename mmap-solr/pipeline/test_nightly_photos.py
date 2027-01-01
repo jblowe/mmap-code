@@ -87,6 +87,19 @@ class Inventory(unittest.TestCase):
                               dict(AUTHORS, PONG="Pong"))[2]
         self.assertIn(["Pong", "0", "0", "yes"], unused.blocks[0][3])
 
+    def test_folders_must_agree_exactly(self):
+        import validate_database as vd
+        sites = [{"no": 1, "name": "Tham Din", "short": "TD", "village": "A", "date": "2026-12-03"}]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in ("2026_12_03 Tham Din/Feature", "2026_12_04 Tham Din/feature",
+                         "2026_12_03 tham  din/Feature/extra", "extra_maps"):
+                (root / path).mkdir(parents=True)
+            (root / "2026_12_03 Tham Din" / "loose.jpg").write_text("x")
+            section = vd.check_agreement(sites, root)
+        counts = [n for _, n in section.counts]
+        self.assertEqual(counts, [3, 1, 1, 1, 0, 0])
+
     def test_totals_are_shown_but_not_counted(self):
         import validate_database as vd
         s = vd.Section(1, "Users")

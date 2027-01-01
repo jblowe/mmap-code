@@ -55,6 +55,10 @@ It opens with what is in `users/`, `originals/` and `derivatives/`, what did
 match (photos, folders and database rows), and the authors, subjects and sites
 in use. The findings follow.
 
+The first finding, agreement between database and photo folders, compares the
+folders of `originals/` with `tblSite` and the subject list character for
+character.
+
 It checks site names used by other tables, village names, names that should be
 unique, how image folders match sites and `IMAGE_TYPES`, `originals/`
 against `derivatives/` on the machine it runs on, and which folders still rely
