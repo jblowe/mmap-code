@@ -21,8 +21,8 @@ machine running the app.
 
 ## No two sites with one name
 
-`../mmap-solr/database/2026-12-27_unique_site_names.sql` makes site names and
-short IDs unique, exactly as typed. With
+`../mmap-solr/database/2027-01-01_lookalike_names.sql` makes site names and
+short IDs unique, ignoring case (and, for names, spaces and punctuation). With
 it installed, saving a name or short ID that another site has is refused, with a
 message naming that site.
 

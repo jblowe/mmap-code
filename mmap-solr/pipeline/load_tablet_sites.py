@@ -90,8 +90,16 @@ def unstamped(name):
 
 
 def name_key(name):
-    """For matching names that differ only in case, spaces or punctuation."""
+    """What must be unique in Site_Name: the same as the database index."""
     return "".join(c for c in (name or "").lower() if c.isalnum())
+
+
+def short_key(short):
+    return name_key(short)
+
+
+# kept exactly as typed: the database refuses stray spaces, for the user to fix
+AS_TYPED = ("Site_Name", "Site_Short")
 
 
 def plain_name(name):
@@ -228,8 +236,9 @@ def adds_nothing(record, row):
 
 def taken(column, value, rows, but=None):
     """Whether another row already has this name or short ID."""
-    # as typed, like the database indexes
-    return bool(value) and any(r.get(column) == value for r in rows if r is not but)
+    key = name_key if column == "Site_Name" else short_key
+    wanted = key(value)
+    return bool(wanted) and any(key(r.get(column)) == wanted for r in rows if r is not but)
 
 
 def make_unique(record, rows, now):
@@ -239,7 +248,7 @@ def make_unique(record, rows, now):
     if taken("Site_Name", name, rows):
         when = now
         while True:
-            out["Site_Name"] = f"{unstamped(name).strip()} [{when:%Y%m%d%H%M%S}]"
+            out["Site_Name"] = f"{unstamped(name)} [{when:%Y%m%d%H%M%S}]"
             if not taken("Site_Name", out["Site_Name"], rows):
                 break
             when += timedelta(seconds=1)
@@ -247,9 +256,9 @@ def make_unique(record, rows, now):
     short = record.get("Site_Short")
     if taken("Site_Short", short, rows):
         number = 2
-        while taken("Site_Short", f"{str(short).strip()}-{number}", rows):
+        while taken("Site_Short", f"{short}-{number}", rows):
             number += 1
-        out["Site_Short"] = f"{str(short).strip()}-{number}"
+        out["Site_Short"] = f"{short}-{number}"
         notes.append(f"short ID '{short}' taken, added as '{out['Site_Short']}'")
     return out, notes
 
@@ -321,6 +330,9 @@ def read_records(source, mapping):
             print(f"WARNING, {path.name}: column not in this file, so left empty: {', '.join(absent)}")
         for number, row in enumerate(rows, start=2):
             record = {t: normalize_csv_value(row.get(c), True) for t, c in columns}
+            for t, c in columns:
+                if t in AS_TYPED and record[t] is not None:
+                    record[t] = row[c]
             for column in ("Initial_Date", "Last_Modified"):
                 if record.get(column):
                     when = parse_when(record[column])
@@ -450,7 +462,11 @@ def main():
         except db.Error as e:
             cur.execute("ROLLBACK TO SAVEPOINT one_record")
             counts["FAILED"] += 1
-            print(f"FAILED    {label}  {str(e).splitlines()[0]}")
+            why = str(e).splitlines()[0]
+            if str(getattr(getattr(e, "diag", None), "constraint_name", "")).endswith("_spaces"):
+                why = ("the site name or short ID has a space at the start or end, two spaces together, "
+                       "or a tab: correct it on the tablet or in the file and load again")
+            print(f"FAILED    {label}  {why}")
 
     if args.dry_run:
         conn.rollback()

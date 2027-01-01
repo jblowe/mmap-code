@@ -253,6 +253,10 @@ def create_app(servers=None):
     def why(creds, error, values, record_no=None):
         """A database refusal, in words, for a repeated name or short ID."""
         index = error.diag.constraint_name
+        if index in db.SPACES:
+            column, what = db.SPACES[index]
+            return (f"Nothing was saved. The {what} \u201c{values.get(column)}\u201d has a space at the start "
+                    f"or end, two spaces together, or a tab. Correct it and save again.")
         if index not in db.UNIQUE:
             return str(error).strip()
         column, what, _ = db.UNIQUE[index]
@@ -260,7 +264,7 @@ def create_app(servers=None):
             other = db.holder(cur, index, values.get(column), record_no)
         whose = f"Record {other['Record_No']} \u201c{other['Site_Name']}\u201d" if other else "Another site"
         return (f"Nothing was saved. {whose} already has this {what}: \u201c{values.get(column)}\u201d. "
-                f"Choose a different one.")
+                f"Differences only in capitals, spaces or punctuation do not count. Choose a different one.")
 
     @app.route("/site/new", methods=["GET", "POST"])
     @signed_in

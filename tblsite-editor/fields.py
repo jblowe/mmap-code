@@ -141,13 +141,18 @@ def submitted(field, form):
     return clean(field, original), clean(field, form.get(name))
 
 
+AS_TYPED = ("Site_Name", "Site_Short")
+
+
 def to_db(field, text, data_type):
     """A form string as a database value. Raises ValueError with a message."""
     if field["kind"] == "checkbox":
         if data_type == "boolean":
             return text == "1"
         return -1 if text == "1" else 0
-    text = text.strip()
+    # names are kept as typed: the database refuses stray spaces, for the user to fix
+    if field["column"] not in AS_TYPED:
+        text = text.strip()
     if text == "":
         return None
     if data_type in NUMBER_TYPES:

@@ -430,9 +430,9 @@ def test_connection_is_kept_and_recovers(client, monkeypatch):
 
 @needs_db
 def test_repeated_name_or_short_id_is_declined(client):
-    script = Path(__file__).resolve().parents[2] / "mmap-solr/database/2026-12-27_unique_site_names.sql"
-    for column, rule in (("Site_Short", '"Site_Short"'),
-                         ("Site_Name", '"Site_Name"')):
+    script = Path(__file__).resolve().parents[2] / "mmap-solr/database/2027-01-01_lookalike_names.sql"
+    for column, rule in (("Site_Short", "lower(regexp_replace(\"Site_Short\", '[^[:alnum:]]', '', 'g'))"),
+                         ("Site_Name", "lower(regexp_replace(\"Site_Name\", '[^[:alnum:]]', '', 'g'))")):
         # the copy may still have duplicates, which the indexes would refuse
         query(f'UPDATE "tblSite" SET "{column}" = "{column}" || \' x\' || "Record_No" WHERE "Record_No" IN '
               f'(SELECT "Record_No" FROM (SELECT "Record_No", row_number() OVER (PARTITION BY {rule.replace("%", "%%")} '
@@ -443,18 +443,25 @@ def test_repeated_name_or_short_id_is_declined(client):
         first, second = query('SELECT "Record_No" AS n, "Site_Name" AS name, "Site_Short" AS short FROM "tblSite" '
                               'WHERE "Site_Short" <> \'\' ORDER BY 1 LIMIT 2')
         data = browser_post(client.get(f"/site/{second['n']}").get_data(as_text=True))
-        for column, value in (("Site_Name", first["name"]),
-                              ("Site_Short", first["short"])):
+        for column, value in (("Site_Name", first["name"].upper().replace(" ", "")),
+                              ("Site_Short", first["short"].swapcase())):
             attempt = data.copy()
             attempt[column] = value
             page = client.post(f"/site/{second['n']}", data=attempt).get_data(as_text=True)
             assert f"Nothing was saved. Record {first['n']}" in page
             assert row(second["n"])[column] == second["name" if column == "Site_Name" else "short"]
+        # stray spaces are refused, not removed
+        for value in (" Spaced out", "Spaced out ", "Spaced  out"):
+            attempt = dict(data, Site_Name=value)
+            page = client.post(f"/site/{second['n']}", data=attempt).get_data(as_text=True)
+            assert "two spaces together" in page and row(second["n"])["Site_Name"] == second["name"]
         new = browser_post(client.get("/site/new").get_data(as_text=True))
         new["Site_Name"] = first["name"]
         assert f"Record {first['n']}" in client.post("/site/new", data=new).get_data(as_text=True)
     finally:
-        query('DROP INDEX "tblSite_name_unique", "tblSite_short_unique"')
+        query('DROP INDEX "tblSite_name_unique", "tblSite_short_unique", "tblVillage_name_unique"')
+        query('ALTER TABLE "tblSite" DROP CONSTRAINT "tblSite_name_spaces", DROP CONSTRAINT "tblSite_short_spaces"')
+        query('ALTER TABLE "tblVillage" DROP CONSTRAINT "tblVillage_name_spaces"')
 
 
 @needs_db
