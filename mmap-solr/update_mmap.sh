@@ -5,7 +5,7 @@
 # Usage:
 #   ./update_mmap.sh              # the whole pipeline
 #   ./update_mmap.sh --dry-run    # only report what the tablet load would do
-#   ./update_mmap.sh --validate   # only check the data; writes reports/validation.md and .txt
+#   ./update_mmap.sh --validate   # only check the data; writes reports/site_photo_and_database_review_<date>.*
 #
 # Both places are meant to update the LIVE database. To get localhost up to date,
 # restore the live database to it by hand.
@@ -41,8 +41,14 @@ fi
 # the reload scripts read it from the environment
 export CONNECT_STRING
 
+# the reports are also copied here, on EC2; set REPORTS_BOX empty to leave that out
+if [[ -d /mnt/images ]]; then
+  REPORTS_BOX=${REPORTS_BOX-"box:MMAP-Laos/MMAP/Luang Prabang/MMAP2026/MMAP2026-2027team"}
+fi
+
 validate() {
-  python3 pipeline/validate_database.py "$PHOTO_DIR" --photo-list mmap-site-photos.csv --out reports
+  python3 pipeline/validate_database.py "$PHOTO_DIR" --photo-list mmap-site-photos.csv --out reports \
+    ${REPORTS_BOX:+--publish "$REPORTS_BOX"}
 }
 
 if [[ "$1" == "--dry-run" ]]; then
@@ -132,7 +138,7 @@ step "Exporting village stories (mmap-stories.json)" stories
 step "Generating the Site Catalog (site_report.html)" catalog
 step "Printing the Site Catalog (site_report.pdf)" catalog_pdf
 # report inconsistencies in the data
-step "Validating the data (reports/validation.md and .txt)" validate
+step "Validating the data (reports/site_photo_and_database_review_<date>.*)" validate
 status=$?
 
 log "update_mmap finished in $(duration $SECONDS), steps failed: $FAILED"

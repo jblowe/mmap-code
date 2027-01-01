@@ -7,7 +7,8 @@ validate_database.py - report inconsistencies in the database and photo folders.
 PHOTO_DIR holds originals/, derivatives/ and user_photos/. CONNECT_STRING names the database.
 --photo-list is mmap-site-photos.csv from reload_sites_core.sh; it shows what
 the pipeline did with each image. The report is written to DIR as
-validation.md and validation.txt: first what is in the
+site_photo_and_database_review_<date>.md and .txt, so that each day's are kept,
+and copied to --publish (an rclone path) when that is given: first what is in the
 folders and what matched, then the findings. Nothing is changed. Findings do not make the
 exit status non-zero.
 
@@ -18,6 +19,7 @@ import csv
 import difflib
 import hashlib
 import os
+import subprocess
 import sys
 import textwrap
 import unicodedata
@@ -126,7 +128,7 @@ def markdown(header, sections, overview=()):
     return "\n".join(out) + "\n"
 
 
-# characters on a line of validation.txt: A4 portrait in 10 pt Courier, 2 cm margins
+# characters on a line of the .txt reports: A4 portrait in 10 pt Courier, 2 cm margins
 WIDTH = 80
 
 
@@ -221,6 +223,25 @@ def plain_text(header, sections, overview=()):
     for s in sections:
         section(f"{s.number}. {s.title.upper()}", s)
     return "\n".join(out) + "\n"
+
+
+def write_reports(out, name, header, sections, overview=()):
+    """name_<today>.md and .txt in out, so that reports accumulate. Returns the paths."""
+    out.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for suffix, render in ((".md", markdown), (".txt", plain_text)):
+        paths.append(out / f"{name}_{datetime.now():%Y-%m-%d}{suffix}")
+        paths[-1].write_text(render(header, sections, overview), encoding="utf-8", errors="replace")
+    return paths
+
+
+def publish(paths, folder):
+    """Copy the reports into folder, an rclone path."""
+    for path in paths:
+        done = subprocess.run(["rclone", "copyto", str(path), f"{folder.rstrip('/')}/{path.name}"],
+                              capture_output=True, text=True, errors="replace")
+        if done.returncode:
+            raise RuntimeError(f"could not copy {path.name} to {folder}: {done.stderr.strip()[-400:]}")
 
 
 def summary_rows(sections):
@@ -833,6 +854,7 @@ def main():
     parser.add_argument("photo_dir", type=Path)
     parser.add_argument("--photo-list", type=Path)
     parser.add_argument("--out", type=Path, default=Path("reports"))
+    parser.add_argument("--publish", help="rclone path of a folder to copy the report to")
     args = parser.parse_args()
     conn_string = os.environ.get("CONNECT_STRING")
     if not conn_string:
@@ -840,7 +862,7 @@ def main():
 
     sites, set_aside, villages, references = read_database(conn_string)
     sections = [check_references(sites, references), check_villages(sites, villages)]
-    header = ["MMAP validation report",
+    header = ["MMAP site photo and database review",
               f"Run: {datetime.now():%Y-%m-%d %H:%M}",
               f"Photo folders: {args.photo_dir}",
               f"Sites checked: {len(sites)} ({set_aside} tablet records not accepted are left out)"]
@@ -879,12 +901,16 @@ def main():
         overview = inventory(args.photo_dir, sites, villages, references,
                              photo_records(args.photo_dir, sites), trees["derivatives"], authors)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name, render in (("validation.md", markdown), ("validation.txt", plain_text)):
-        (args.out / name).write_text(render(header, sections, overview), encoding="utf-8", errors="replace")
+    written = write_reports(args.out, "site_photo_and_database_review", header, sections, overview)
     for row in summary_rows(sections):
         print(f"{row[0]}  {row[2]:>7}  {row[1]}")
-    print(f"written: {args.out / 'validation.md'} and {args.out / 'validation.txt'}")
+    print(f"written: {' and '.join(map(str, written))}")
+    if args.publish:
+        try:
+            publish(written, args.publish)
+        except RuntimeError as error:
+            sys.exit(f"ERROR: {error}")
+        print(f"copied to {args.publish}")
 
 
 if __name__ == "__main__":

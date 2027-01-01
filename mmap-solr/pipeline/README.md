@@ -35,7 +35,7 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 
 | Step | Script | Notes |
 |---|---|---|
-| 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. An existing derivative is remade only if its original was written after it. Folders named `Old-*` are skipped, and the validation report ignores them. Derivatives are turned upright and carry the original's metadata (needs ExifTool). To remake them all, set their dates back (`find DERIVATIVES_DIR -type f -exec touch -m -d 2000-01-01 {} +`) and run the pipeline. |
+| 1 | `build_derivatives.sh` | `./pipeline/build_derivatives.sh ORIGINAL_DIR DERIVATIVES_DIR`. `--clean`, `--size`, `--quality`, `--dry-run` supported. An existing derivative is remade only if its original was written after it. Folders named `Old-*` are skipped, and the site photo and database review ignores them. Derivatives are turned upright and carry the original's metadata (needs ExifTool). To remake them all, set their dates back (`find DERIVATIVES_DIR -type f -exec touch -m -d 2000-01-01 {} +`) and run the pipeline. |
 | 1a | `clean_derivatives.py` | `python3 pipeline/clean_derivatives.py PHOTO_DIR [--dry-run]`. Moves a derivative to `PHOTO_DIR/derivatives-removed/` when it has no original at its path but shows the same picture as a derivative that has one. Nothing is deleted. To undo, move it back. |
 | 2 | `load_tablet_gis.sh` | `./pipeline/load_tablet_gis.sh FOLDER "$CONNECT_STRING" pipeline/tablet_to_postgres_columns.csv [--dry-run]`. Runs `load_tablet_sites.py`; see "Tablet records" below. |
 | 3 | `reload_artifacts_core.sh` | `./pipeline/reload_artifacts_core.sh mmap`. Reads `sql-generator/solr_sql/*.sql` (see `../sql-generator/README.md` for how those are generated/maintained, and for what gets loaded). `add_analysis_fields.py` adds analysis fields to object records before they are posted. |
@@ -44,11 +44,12 @@ by hand, `cd` to `mmap-solr/` first and invoke it as `./pipeline/<script>`.
 | 5 | `generate_site_catalog.py` | `python pipeline/generate_site_catalog.py mmap-sites.csv <local\|aws> [mmap-stories.json [derivatives]]`. With the derivatives folder, each photo's metadata shows on hover, and in the "all images" pages behind a button. Every photo shows a rating of five stars, gold up to what it was given in photo-tagger. Each group of photos is ordered by rating, then file name, so the four shown are the best rated. Sites with a story get an "open story" link and a "story" link in the alphabetical table of contents. `local` points image URLs at `mmap-sites.localhost:8000`; `aws` points at the production image host. |
 | 6 | `make_catalog_pdf.py` | `python3 pipeline/make_catalog_pdf.py site_report.html <derivatives> site_report.pdf`. Prints with headless Chrome, using the page's print styles: two photo types per site, no stories. Photos are read from the derivatives folder, not the password-protected image server. |
 
-## Validation report
+## Site photo and database review
 
 The last step of the pipeline, `validate_database.py`, writes
-`reports/validation.md` and `reports/validation.txt` (not in git). It only
-reads. To run it by itself: `./update_mmap.sh --validate`.
+`reports/site_photo_and_database_review_<date>.md` and `.txt` (not in git; one
+pair a day, kept). On EC2 they are also copied to Box,
+`MMAP-Laos/MMAP/Luang Prabang/MMAP2026/MMAP2026-2027team/`. It changes no data. To run it by itself: `./update_mmap.sh --validate`.
 
 It opens with what is in `users/`, `originals/` and `derivatives/`, what did
 match (photos, folders and database rows), and the authors, subjects and sites
@@ -97,7 +98,8 @@ what has been copied is recorded in `PHOTO_DIR/nightly-photos-state.json`.
 ./nightly_photos.sh             # do it
 ```
 
-The report is `reports/photos.md` and `reports/photos.txt`. A run stops rather
+The report, site photo activity, is `reports/site_photo_activity_<date>.md` and
+`.txt`, copied to the same Box folder as the review (not on a dry run). A run stops rather
 than remove or set aside more than 1,000 files; `--max-changes` raises that.
 It needs ExifTool (`apt install libimage-exiftool-perl`) and `rclone` with a
 remote called `box`. Tests: `python3 -m unittest test_nightly_photos`, in

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 import nightly_photos as np
@@ -220,13 +221,18 @@ class WholeRun(unittest.TestCase):
     def files(self, top):
         return sorted(p.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file())
 
+    def report(self, suffix):
+        return f"site_photo_activity_{datetime.now():%Y-%m-%d}.{suffix}"
+
     def test_copy_then_correct(self):
         self.tag("Tham Din")
         first = "2026_12_03 Tham Din/Feature/a.jpg"
         self.run_it(dry_run=True)
         self.assertEqual(self.files(self.box / "sites"), [])
 
-        self.run_it()
+        team = self.root / "team folder"
+        self.run_it(reports_to=str(team))
+        self.assertEqual(self.files(team), [self.report("md"), self.report("txt")])
         self.assertEqual(self.files(self.box / "sites"), [first])
         self.assertEqual(self.files(self.photos / "originals"), [first])
 
@@ -238,12 +244,12 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(self.files(self.photos / "originals"), [second])
         replaced = self.files(self.root / "SitePhotos-replaced")
         self.assertEqual([p.split("/", 1)[1] for p in replaced], [first])
-        self.assertIn("Copied", (self.root / "reports" / "photos.md").read_text())
+        self.assertIn("Copied", (self.root / "reports" / self.report("md")).read_text())
 
     def test_untagged_photo_is_only_reported(self):
         self.run_it()
         self.assertEqual(self.files(self.box / "sites"), [])
-        self.assertIn("no author", (self.root / "reports" / "photos.txt").read_text())
+        self.assertIn("no author", (self.root / "reports" / self.report("txt")).read_text())
 
 
 if __name__ == "__main__":

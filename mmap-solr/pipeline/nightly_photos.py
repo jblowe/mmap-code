@@ -16,7 +16,8 @@ already in sites/ where it is. Other copies of the same picture in sites/ are mo
 SitePhotos-replaced/, not deleted. A photo already copied is left alone until
 its owner changes its metadata, so a correction made in sites/ stays.
 
-The report is written to DIR as photos.md and photos.txt. --dry-run changes
+The report is written to DIR as site_photo_activity_<date>.md and .txt, and copied
+to --publish (an rclone path) when that is given. --dry-run changes
 nothing in Box or originals/; it does refresh user_photos/.
 
 Easiest to run as: ./nightly_photos.sh
@@ -36,7 +37,7 @@ from pathlib import Path
 from csv_to_postgres import _import_psycopg
 from generate_site_catalog import IMAGE_TYPES
 from load_tablet_sites import day_of
-from validate_database import LONG_LIST, SITE_FOLDER, Section, closest, markdown, nfc, plain_text, summary_rows
+from validate_database import LONG_LIST, SITE_FOLDER, Section, closest, nfc, publish, summary_rows, write_reports
 
 # Misc and Artifacts are older spellings, not to be used for new photos
 SUBJECTS = [label for label, _ in IMAGE_TYPES if label not in ("Misc", "Artifacts")]
@@ -499,7 +500,7 @@ def save_json(path, data):
     os.replace(partial, path)
 
 
-def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=1000, log=print):
+def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=1000, log=print, reports_to=None):
     """One night's work. Returns the number of copies that failed."""
     stamp = f"{datetime.now():%Y-%m-%d_%H%M%S}"
     user_dir, originals_dir = photo_dir / "user_photos", photo_dir / "originals"
@@ -551,7 +552,7 @@ def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=1000, lo
             originals = read_photos(originals_dir, cache["originals"], sites)
             save_json(cache_file, cache)
 
-    header = ["MMAP photo report",
+    header = ["MMAP site photo activity",
               f"Run: {datetime.now():%Y-%m-%d %H:%M}" + (" (dry run: nothing changed)" if dry_run else ""),
               f"Box: {box}",
               f"Photo folders: {photo_dir}",
@@ -565,12 +566,13 @@ def run(photo_dir, box, out, sites, authors, dry_run=False, max_changes=1000, lo
     sections = [report_users(users, status), report_originals(originals),
                 report_actions(actions, failed, dry_run or stopped),
                 report_discrepancies(users, originals, status, conflicts, changed, sites, authors)]
-    out.mkdir(parents=True, exist_ok=True)
-    for name, render in (("photos.md", markdown), ("photos.txt", plain_text)):
-        (out / name).write_text(render(header, sections), encoding="utf-8", errors="replace")
+    written = write_reports(out, "site_photo_activity", header, sections)
     for row in summary_rows(sections):
         log(f"{row[0]}  {row[2]:>7}  {row[1]}")
-    log(f"written: {out / 'photos.md'} and {out / 'photos.txt'}")
+    log(f"written: {' and '.join(map(str, written))}")
+    if reports_to and not dry_run:
+        publish(written, reports_to)
+        log(f"copied to {reports_to}")
     return len(failed) + stopped
 
 
@@ -582,6 +584,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="report only")
     parser.add_argument("--max-changes", type=int, default=1000,
                         help="stop rather than remove or set aside more than this")
+    parser.add_argument("--publish", help="rclone path of a folder to copy the report to")
     args = parser.parse_args()
     conn_string = os.environ.get("CONNECT_STRING")
     if not conn_string:
@@ -592,7 +595,7 @@ def main():
     authors = tomllib.loads(AUTHORS_FILE.read_text(encoding="utf-8"))
     try:
         sys.exit(1 if run(args.photo_dir, args.box, args.out, sites, authors,
-                          args.dry_run, args.max_changes) else 0)
+                          args.dry_run, args.max_changes, reports_to=args.publish) else 0)
     except RuntimeError as e:
         sys.exit(f"ERROR: {e}")
 
