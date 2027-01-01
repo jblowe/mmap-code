@@ -366,7 +366,7 @@ def remove_person(cur, story_id, role, participant_id):
 # index name: (column, what the user calls it, how its values are compared)
 UNIQUE = {
     "tblSite_name_unique": ("Site_Name", "name", "{}"),      # exactly as typed
-    "tblSite_short_unique": ("Site_Short", "short ID", "lower(trim({}))"),
+    "tblSite_short_unique": ("Site_Short", "short ID", "{}"),
 }
 
 

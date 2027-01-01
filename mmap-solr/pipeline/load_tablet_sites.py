@@ -94,10 +94,6 @@ def name_key(name):
     return "".join(c for c in (name or "").lower() if c.isalnum())
 
 
-def short_key(short):
-    return (short or "").strip().lower()
-
-
 def plain_name(name):
     """For matching: a name without its stamp."""
     return name_key(unstamped(name))
@@ -232,10 +228,8 @@ def adds_nothing(record, row):
 
 def taken(column, value, rows, but=None):
     """Whether another row already has this name or short ID."""
-    # names as typed, like the database index
-    key = (lambda v: v or "") if column == "Site_Name" else short_key
-    wanted = key(value)
-    return bool(wanted) and any(key(r.get(column)) == wanted for r in rows if r is not but)
+    # as typed, like the database indexes
+    return bool(value) and any(r.get(column) == value for r in rows if r is not but)
 
 
 def make_unique(record, rows, now):
