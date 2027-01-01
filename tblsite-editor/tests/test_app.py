@@ -432,7 +432,7 @@ def test_connection_is_kept_and_recovers(client, monkeypatch):
 def test_repeated_name_or_short_id_is_declined(client):
     script = Path(__file__).resolve().parents[2] / "mmap-solr/database/2026-12-27_unique_site_names.sql"
     for column, rule in (("Site_Short", 'lower(trim("Site_Short"))'),
-                         ("Site_Name", "lower(regexp_replace(\"Site_Name\", '[^[:alnum:]]', '', 'g'))")):
+                         ("Site_Name", '"Site_Name"')):
         # the copy may still have duplicates, which the indexes would refuse
         query(f'UPDATE "tblSite" SET "{column}" = "{column}" || \' x\' || "Record_No" WHERE "Record_No" IN '
               f'(SELECT "Record_No" FROM (SELECT "Record_No", row_number() OVER (PARTITION BY {rule.replace("%", "%%")} '
@@ -443,7 +443,7 @@ def test_repeated_name_or_short_id_is_declined(client):
         first, second = query('SELECT "Record_No" AS n, "Site_Name" AS name, "Site_Short" AS short FROM "tblSite" '
                               'WHERE "Site_Short" <> \'\' ORDER BY 1 LIMIT 2')
         data = browser_post(client.get(f"/site/{second['n']}").get_data(as_text=True))
-        for column, value in (("Site_Name", "  " + first["name"].upper().replace(" ", "")),
+        for column, value in (("Site_Name", first["name"]),
                               ("Site_Short", first["short"].swapcase())):
             attempt = data.copy()
             attempt[column] = value

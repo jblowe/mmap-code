@@ -15,8 +15,10 @@ def test_stamp_is_ignored_when_matching():
 
 
 def test_taken_names_and_short_ids_are_made_unique():
-    out, notes = make_unique({"Site_Name": "KiewLom 2", "Site_Short": "kl"}, ROWS, NOW)
-    assert out == {"Site_Name": "KiewLom 2 [20261227094501]", "Site_Short": "kl-3"} and len(notes) == 2
+    out, notes = make_unique({"Site_Name": "Kiew Lom 2", "Site_Short": "kl"}, ROWS, NOW)
+    assert out == {"Site_Name": "Kiew Lom 2 [20261227094501]", "Site_Short": "kl-3"} and len(notes) == 2
+    # only the name as typed is taken
+    assert not taken("Site_Name", "KiewLom 2", ROWS)
     assert make_unique({"Site_Name": "New place", "Site_Short": None}, ROWS, NOW) == (
         {"Site_Name": "New place", "Site_Short": None}, [])
     assert not taken("Site_Name", "Kiew Lom 2", ROWS[:1], but=ROWS[0])

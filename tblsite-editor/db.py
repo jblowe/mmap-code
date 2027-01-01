@@ -361,10 +361,11 @@ def remove_person(cur, story_id, role, participant_id):
     return cur.rowcount == 1
 
 
-# the unique indexes of mmap-solr/database/2026-12-27_unique_site_names.sql:
+# the unique indexes of mmap-solr/database/2026-12-27_unique_site_names.sql and
+# 2027-01-01_plain_unique_site_name.sql:
 # index name: (column, what the user calls it, how its values are compared)
 UNIQUE = {
-    "tblSite_name_unique": ("Site_Name", "name", "lower(regexp_replace({}, '[^[:alnum:]]', '', 'g'))"),
+    "tblSite_name_unique": ("Site_Name", "name", "{}"),      # exactly as typed
     "tblSite_short_unique": ("Site_Short", "short ID", "lower(trim({}))"),
 }
 

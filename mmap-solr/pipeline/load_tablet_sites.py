@@ -90,7 +90,7 @@ def unstamped(name):
 
 
 def name_key(name):
-    """What must be unique in Site_Name: the same as the database index."""
+    """For matching names that differ only in case, spaces or punctuation."""
     return "".join(c for c in (name or "").lower() if c.isalnum())
 
 
@@ -232,7 +232,8 @@ def adds_nothing(record, row):
 
 def taken(column, value, rows, but=None):
     """Whether another row already has this name or short ID."""
-    key = name_key if column == "Site_Name" else short_key
+    # names as typed, like the database index
+    key = (lambda v: v or "") if column == "Site_Name" else short_key
     wanted = key(value)
     return bool(wanted) and any(key(r.get(column)) == wanted for r in rows if r is not but)
 
