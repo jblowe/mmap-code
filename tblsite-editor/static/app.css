@@ -84,6 +84,9 @@ label.age > input:not([type=checkbox]) { display: inline; width: 4rem; }
 button.remove { margin-left: 1rem; font-size: .85rem; font-weight: normal; padding: .15rem .5rem; }
 table.story tr.add td { padding-top: .6rem; }
 table.story tr[id] { scroll-margin-top: 1rem; }
-.export { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; padding-top: .8rem; border-top: 1px solid #ddd; }
-.export progress { width: 18rem; }
-.export .failed { color: #a11; }
+/* one line: the progress bar gives way first, and a long message wraps in its own space */
+.savebar button, .savebar .button { white-space: nowrap; }
+.savebar progress { flex: 0 1 18rem; min-width: 4rem; }
+.savebar [role="status"] { min-width: 0; }
+.savebar [role="status"]:empty { display: none; }
+.savebar .failed { color: #a11; }

@@ -95,15 +95,13 @@
     {% endfor %}
     </tbody>
   </table>
-  <div class="savebar"><button class="primary">Save</button> <a class="button back" href="{{ url_for('sites') }}">Back</a>
-  </div>
-  {% if can_export %}
-  <div class="export" data-url="{{ url_for('export_status') }}">
-    <button type="button">Write all stories to Box</button>
+  <div class="savebar"{% if can_export %} data-export="{{ url_for('export_status') }}"{% endif %}>
+    <button class="primary">Save</button>
+    {% if can_export %}<button type="button" class="export">Write all stories to Box</button>
     <progress max="1" value="0" hidden></progress>
-    <span role="status"></span>
+    <span role="status"></span>{% endif %}
+    <a class="button back" href="{{ url_for('sites') }}">Back</a>
   </div>
-  {% endif %}
 </form>
 <div id="steps-db" data-db="{{ server }}" hidden></div>
 {% endblock %}

@@ -32,7 +32,25 @@ message naming that site.
 story, Lao then English, and puts them in
 `MMAP-Laos/MMAP/Luang Prabang/SiteStoriesExported`, named after the village in
 Lao. Files of the same name are replaced (Box keeps the earlier versions), so
-treat them as output: edit the stories here, not there. The button appears only
+treat them as output: edit the stories here, not there.
+
+The same run then makes `00 MMAP village stories.docx`, one book of all the
+stories in Lao alphabetical order, with a title page, contents, introduction and
+an index of proper names. When Word asks to update the fields, answer **Yes**:
+that puts the page numbers into the contents and the index. The names are marked in the text
+with Word index entries, so after editing the book, updating the fields rebuilds
+the index.
+
+All its wording and headings are in `export_text.py`. No names of people or
+places are kept in the code or in a file: each export finds them again, in the
+database (every village, site, district, province, participant and ethnic group)
+and in the stories, from the words that go with a name ("Mr", "Tham", "River", ຖໍ້າ, ທ່ານ).
+Make corrections here, in the editor, never in the Word files: every export
+builds the book again from the database. Expect the index to miss some names and
+to list some wrongly, Lao ones especially; where the data is right, that takes a
+change to the rules in `export_book.py`.
+
+The button appears only
 where the upload script is installed (see [DEPLOY.md](DEPLOY.md)).
 
 ## Versions

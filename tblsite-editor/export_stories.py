@@ -11,38 +11,23 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 import docx
-from docx.enum.text import WD_BREAK
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 import db
+import export_text as words
 
 LAOS_TIME = timezone(timedelta(hours=7))
 LAO_FONT, LATIN_FONT = "Phetsarath OT", "Times New Roman"
 LAO_MONTHS = ("ມັງກອນ ກຸມພາ ມີນາ ເມສາ ພຶດສະພາ ມິຖຸນາ "
               "ກໍລະກົດ ສິງຫາ ກັນຍາ ຕຸລາ ພະຈິກ ທັນວາ").split()
 
-# (what goes under it, Lao heading, English heading), numbered in this order.
-# The Lao wording is that of the documents the stories came from.
-SECTIONS = [
-    ("informant", "ຜູ້ໃຫ້ຂໍ້ມູນ", "Names, ages, occupations of informants"),
-    ("History_Settlement", "ຄວາມເປັນມາຂອງການຕັ້ງຖິ່ນຖານ, ຄວາມເປັນເຈົ້າຂອງພື້ນທີ່, ການນໍາໃຊ້ພື້ນທີ່ ແລະ ຂອບເຂດອ້ອມຮອບ",
-     "History of settlement, ownership, and uses of site and surrounding area"),
-    ("Archaeological_Sites", "ແຫຼ່ງບູຮານວິທະຍາ", "Archaeological sites reported"),
-    ("Surveyed_Sites", "ແຫຼ່ງບູຮານວິທະຍາທີ່ໄດ້ທໍາການສໍາຫຼວດ", "Archaeological sites surveyed"),
-    ("linked", "ແຫຼ່ງບູຮານວິທະຍາທີ່ເຊື່ອມໂຍງໃນຖານຂໍ້ມູນ MMAP", "Archaeological sites linked in MMAP database"),
-    ("Archaeological_Evidence", "ຫຼັກຖານທາງບູຮານວິທະຍາ", "Archaeological evidence"),
-    ("interviewer", "ຜູ້ສໍາພາດ", "Interviewers"),
-    ("date", "ວັນທີ, ເດືອນ, ປີ ສໍາພາດ", "Interview date"),
-]
-
-
 def load(cur):
-    """Every story, with its village, its people and its village's sites."""
+    """Every story, in Lao alphabetical order of village, with its people and its village's sites."""
     cur.execute('SELECT s.*, v."Village_Name" AS village_en, v."Village_Name_Lo" AS village_lo, '
                 'v."District" AS district, v."Province" AS province '
                 'FROM "tblStories" s LEFT JOIN "tblVillage" v ON v."Location_ID" = s."Village_ID" '
-                'ORDER BY lower(v."Village_Name"), s."Story_ID"')
+                'ORDER BY v."Village_Name_Lo" COLLATE "lo-x-icu", s."Story_ID"')
     stories = cur.fetchall()
     for story in stories:
         story["people"] = db.get_people(cur, story["Story_ID"])
@@ -52,6 +37,12 @@ def load(cur):
                     'ORDER BY lower("Site_Name"), "Record_No"', (story["Village_ID"],))
         story["sites"] = cur.fetchall()
     return stories
+
+
+def lao_order(cur, names):
+    """Lao words in dictionary order, which only the database knows how to do."""
+    cur.execute('SELECT name FROM unnest(%s::text[]) AS name ORDER BY name COLLATE "lo-x-icu"', (list(names),))
+    return [row["name"] for row in cur.fetchall()]
 
 
 def file_names(stories):
@@ -106,7 +97,7 @@ def _under(story, what, lang):
         return [_date(story.get("Interview_Date"), lang)]
     if what == "linked":
         found = [s["name"] + (f" ({s['short']})" if s["short"] else "") for s in story["sites"]]
-        return found or ["ບໍ່ມີຂໍ້ມູນ" if lang == "Lo" else "None recorded"]
+        return found or [words.NONE_RECORDED[0 if lang == "Lo" else 1]]
     text = (story.get(f"{what}_{lang}") or "").replace("\r\n", "\n")
     return [line.strip() for line in text.split("\n") if line.strip()]
 
@@ -129,44 +120,68 @@ def _style(style, size, bold=False):
         element.set(qn("w:val"), value)
 
 
-def _clean(text):
+def clean(text):
     """Without the control characters a Word file cannot hold."""
     return re.sub(r"[\x00-\x08\x0b-\x1f\ufffe\uffff]", "", str(text))
 
 
-def document(story, today=None):
-    """One story as the bytes of a .docx file."""
-    doc = docx.Document()
+def set_up(doc):
+    """Letter paper and the two fonts."""
     page = doc.sections[0]
     page.page_width, page.page_height = Inches(8.5), Inches(11)
     page.left_margin = page.right_margin = page.top_margin = page.bottom_margin = Inches(1)
     _style(doc.styles["Normal"], 11)
     _style(doc.styles["Heading 1"], 16, True)
     _style(doc.styles["Heading 2"], 11, True)
+    # single spaced throughout, with a blank line's room before each subheading
+    for style in ("Normal", "Heading 1", "Heading 2"):
+        layout = doc.styles[style].paragraph_format
+        layout.line_spacing = 1.0
+        layout.space_before = layout.space_after = Pt(0)
+    doc.styles["Heading 2"].paragraph_format.space_before = Pt(12)
 
-    def say(text, style=None):
-        return doc.add_paragraph(_clean(text), style=style)
 
+def heading_of(story):
     village = [story.get("village_lo"), story.get("village_en")]
-    doc.add_heading(_clean(" · ".join(filter(None, village)) or f"Story {story['Story_ID']}"), level=1)
+    return clean(" · ".join(filter(None, village)) or f"Story {story['Story_ID']}")
+
+
+def about(say, story, today=None):
+    """What stands between a story's title and its two languages."""
     place = ", ".join(filter(None, [story.get("district"), story.get("province")]))
-    if place:
-        say(place)
+    stamp = today or datetime.now(LAOS_TIME).strftime("%Y-%m-%d %H:%M:%S")
+    reviewed = words.REVIEWED + (words.YES if story.get("Reviewed") else words.NO)
+    say(" · ".join(filter(None, [place, reviewed, words.EXPORTED + stamp])))
     for title in (story.get("Title_Lo"), story.get("Title_En")):
         if (title or "").strip():
             say(title)
-    say("Reviewed: " + ("yes" if story.get("Reviewed") else "no"))
-    say(f"Exported from the MMAP database on {today or datetime.now(LAOS_TIME).date().isoformat()}")
     if (story.get("Translation_Note") or "").strip():
-        say(f"Translation note: {story['Translation_Note']}")
+        say(words.TRANSLATION_NOTE + story["Translation_Note"])
 
+
+def half(doc, say, story, lang):
+    """The numbered sections of one language."""
+    for number, (what, lao, english) in enumerate(words.SECTIONS, start=1):
+        heading = doc.add_heading(f"{number}. {lao if lang == 'Lo' else english}", level=2)
+        # English starts a page; a separate break paragraph could spill onto a blank one
+        if lang == "En" and number == 1:
+            heading.paragraph_format.page_break_before = True
+        for line in _under(story, what, lang) or [""]:
+            say(line or "—")
+
+
+def document(story, today=None):
+    """One story as the bytes of a .docx file."""
+    doc = docx.Document()
+    set_up(doc)
+
+    def say(text, style=None):
+        return doc.add_paragraph(clean(text), style=style)
+
+    doc.add_heading(heading_of(story), level=1)
+    about(say, story, today)
     for lang in ("Lo", "En"):
-        if lang == "En":
-            doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
-        for number, (what, lao, english) in enumerate(SECTIONS, start=1):
-            doc.add_heading(f"{number}. {lao if lang == 'Lo' else english}", level=2)
-            for line in _under(story, what, lang) or [""]:
-                say(line or "—")
+        half(doc, say, story, lang)
 
     out = io.BytesIO()
     doc.save(out)
@@ -208,14 +223,25 @@ class Export:
         return True
 
     def _run(self, creds, command, log):
+        import export_book                      # it builds on this module
+
         try:
             with db.transaction(creds) as cur:  # a connection of its own, read and closed at once
                 stories = load(cur)
-            self._set(total=len(stories))
+                known_names = export_book.database_names(cur)
+                lao = {spelling for _, spelling, _ in export_book.terms(stories, known_names)["Lo"]}
+                ordered = lao_order(cur, lao)
+            rank = {name: i for i, name in enumerate(ordered)}
+            self._set(total=len(stories) + 1)      # and the book
             for number, (story, name) in enumerate(zip(stories, file_names(stories))):
                 self._set(name=name)
                 put(command, name, document(story))
                 self._set(done=number + 1)
+            self._set(name=words.BOOK_FILE)
+            put(command, words.BOOK_FILE,
+                export_book.book(stories, lambda names: sorted(names, key=lambda n: rank.get(n, len(rank))),
+                                 database=known_names))
+            self._set(done=len(stories) + 1)
             self._set(name="", finished=datetime.now(LAOS_TIME).strftime("%Y-%m-%d %H:%M"))
         except Exception as e:                  # whatever it is, the page has to hear of it
             log.exception("story export failed")

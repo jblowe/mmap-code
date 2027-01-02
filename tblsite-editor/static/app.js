@@ -69,9 +69,9 @@
   });
 
   // Write all stories to Box: start it, then ask how far it has got.
-  var box = form.querySelector(".export");
+  var box = form.querySelector(".savebar[data-export]");
   if (!box) return;
-  var button = box.querySelector("button");
+  var button = box.querySelector("button.export");
   var bar = box.querySelector("progress");
   var said = box.querySelector("span");
   var watching = false;
@@ -88,14 +88,14 @@
     } else if (s.error) {
       said.textContent = "Stopped after " + s.done + " of " + s.total + ". " + s.error;
     } else if (s.finished) {
-      said.textContent = "Wrote " + s.done + " stories to Box, " + s.finished + " (Laos time).";
+      said.textContent = "Wrote " + s.done + " files to Box, " + s.finished + " (Laos time).";
     } else said.textContent = "";
     if (s.running) setTimeout(function () { ask("GET"); }, 1000);
   }
   function ask(method) {
     var options = { method: method, credentials: "same-origin" };
     if (method === "POST") options.body = new URLSearchParams({ csrf: form.elements.csrf.value });
-    fetch(box.dataset.url, options).then(function (r) {
+    fetch(box.dataset.export, options).then(function (r) {
       // an ended sign-in answers with a page instead
       if (!r.ok || (r.headers.get("content-type") || "").indexOf("json") < 0) throw new Error();
       return r.json();
