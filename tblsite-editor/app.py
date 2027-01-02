@@ -13,6 +13,7 @@ import psycopg2
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 import db
+import export_stories
 import fields
 
 HERE = Path(__file__).resolve().parent
@@ -22,6 +23,8 @@ LAOS_TIME = timezone(timedelta(hours=7))
 DEFAULT_SERVERS = [{"name": "This computer (mmap)", "host": "localhost", "port": 5432,
                     "dbname": "mmap", "sslmode": "prefer"}]
 NEW_DEFAULTS = {"country": "Lao PDR"}
+# installed by root on the server (see DEPLOY.md); without it there is no export button
+BOX_SCRIPT = "/usr/local/bin/tblsite-box-put"
 
 
 def load_servers():
@@ -46,6 +49,13 @@ def create_app(servers=None):
     # passwords stay in this process's memory: run it as a single process
     logins = {}
     failures = {}
+    export = export_stories.Export()
+    app.extensions["story_export"] = export
+    app.config["BOX_COMMAND"] = (["sudo", "-n", "-H", "-u", "ubuntu", BOX_SCRIPT]
+                                 if os.path.exists(BOX_SCRIPT) else None)
+
+    def can_export():
+        return bool(app.config["BOX_COMMAND"] and g.info["stories"] and g.info["villages"] and g.info["people"])
 
     def forget(login_id):
         entry = logins.pop(login_id, None)
@@ -379,6 +389,19 @@ def create_app(servers=None):
                                 for k, a, b in entry["changes"]]
         return render_template("history.html", record=record, entries=entries, labels=labels)
 
+    @app.get("/stories/export")
+    @signed_in
+    def export_status(creds):
+        return export.status()
+
+    @app.post("/stories/export")
+    @signed_in
+    def export_start(creds):
+        if not can_export():
+            abort(404)
+        export.start(creds.creds, app.config["BOX_COMMAND"], app.logger)
+        return export.status(), 202
+
     @app.route("/story/<int:story_id>", methods=["GET", "POST"])
     @signed_in
     def story(creds, story_id):
@@ -461,6 +484,7 @@ def create_app(servers=None):
             return render_template("story.html", record=record, parts=parts, groups=groups,
                                    person_parts=db.PERSON_PARTS, values=values,
                                    originals=originals, version=version, villages=village_list(),
+                                   can_export=can_export(),
                                    village=village_of(record.get("Village_ID")), **extra)
 
         record, version, people = read()

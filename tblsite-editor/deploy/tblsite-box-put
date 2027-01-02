@@ -1,0 +1,14 @@
+#!/bin/bash
+# tblsite-box-put NAME.docx < file
+# Puts one Word document into the exported-stories folder on Box, as the owner of
+# the rclone "box:" connection. The web app may run only this, through sudo, so it
+# takes a plain file name and nothing else. Install it as root: see DEPLOY.md.
+set -eu
+FOLDER="box:MMAP-Laos/MMAP/Luang Prabang/SiteStoriesExported"
+[ $# -eq 1 ] || { echo "one file name, please" >&2; exit 2; }
+case "$1" in
+    */* | *\\* | .* | -*) echo "not a plain file name" >&2; exit 2 ;;
+    *.docx) ;;
+    *) echo "only .docx files" >&2; exit 2 ;;
+esac
+exec /usr/bin/rclone rcat "$FOLDER/$1"

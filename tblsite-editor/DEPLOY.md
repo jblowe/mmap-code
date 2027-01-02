@@ -67,6 +67,23 @@ A restart interrupts the other sites on the server for a few seconds.
    "Nothing had changed."
 3. If the page shows an error, look in `/var/log/apache2/tblsite-editor/`.
 
+## Story export to Box
+
+The button that writes the stories to Box needs the rclone connection `box:` of
+the user `ubuntu`, which the photo pipeline already uses. The web app may run one
+script as `ubuntu`, which only puts a `.docx` file into the export folder.
+Install it once (and again if the script changes):
+
+```bash
+sudo install -o root -g root -m 755 ~/mmap-code/tblsite-editor/deploy/tblsite-box-put /usr/local/bin/
+```
+
+```bash
+sudo visudo -cf ~/mmap-code/tblsite-editor/deploy/tblsite-box-put.sudoers && sudo install -o root -g root -m 440 ~/mmap-code/tblsite-editor/deploy/tblsite-box-put.sudoers /etc/sudoers.d/tblsite-box-put
+```
+
+Then restart the app (the `touch` under Updating).
+
 ## Database (optional)
 
 The history triggers are optional: see the README. Without them, saving and

@@ -26,6 +26,15 @@ short IDs unique, ignoring case (and, for names, spaces and punctuation). With
 it installed, saving a name or short ID that another site has is refused, with a
 message naming that site.
 
+## Stories as Word documents
+
+**Write all stories to Box**, at the foot of a story page, makes one `.docx` per
+story, Lao then English, and puts them in
+`MMAP-Laos/MMAP/Luang Prabang/SiteStoriesExported`, named after the village in
+Lao. Files of the same name are replaced (Box keeps the earlier versions), so
+treat them as output: edit the stories here, not there. The button appears only
+where the upload script is installed (see [DEPLOY.md](DEPLOY.md)).
+
 ## Versions
 
 The version is shown at the foot of each page. To release one, commit and push,

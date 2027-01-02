@@ -67,6 +67,53 @@
   window.addEventListener("beforeunload", function (e) {
     if (dirty) { e.preventDefault(); e.returnValue = ""; }
   });
+
+  // Write all stories to Box: start it, then ask how far it has got.
+  var box = form.querySelector(".export");
+  if (!box) return;
+  var button = box.querySelector("button");
+  var bar = box.querySelector("progress");
+  var said = box.querySelector("span");
+  var watching = false;
+
+  function show(s) {
+    watching = s.running;
+    button.disabled = s.running;
+    bar.hidden = !s.running;
+    bar.max = s.total || 1;
+    bar.value = s.done;
+    said.className = s.error ? "failed" : "";
+    if (s.running) {
+      said.textContent = s.total ? s.done + " of " + s.total + ": " + s.name : "Reading the stories\u2026";
+    } else if (s.error) {
+      said.textContent = "Stopped after " + s.done + " of " + s.total + ". " + s.error;
+    } else if (s.finished) {
+      said.textContent = "Wrote " + s.done + " stories to Box, " + s.finished + " (Laos time).";
+    } else said.textContent = "";
+    if (s.running) setTimeout(function () { ask("GET"); }, 1000);
+  }
+  function ask(method) {
+    var options = { method: method, credentials: "same-origin" };
+    if (method === "POST") options.body = new URLSearchParams({ csrf: form.elements.csrf.value });
+    fetch(box.dataset.url, options).then(function (r) {
+      // an ended sign-in answers with a page instead
+      if (!r.ok || (r.headers.get("content-type") || "").indexOf("json") < 0) throw new Error();
+      return r.json();
+    }).then(show).catch(function () {
+      button.disabled = false;
+      bar.hidden = true;
+      said.className = "failed";
+      said.textContent = watching || method === "POST"
+        ? "No answer. Reload the page to see how far it got; you may need to sign in again." : "";
+    });
+  }
+  button.addEventListener("click", function () {
+    if (dirty) { alert("Save your changes first: the export uses what is saved."); return; }
+    if (!confirm("Write every story to Box? Files already in SiteStoriesExported are replaced.")) return;
+    button.disabled = true;
+    ask("POST");
+  });
+  ask("GET");
 })();
 
 // The list: sort in the page, and remember the order for Previous and Next.
