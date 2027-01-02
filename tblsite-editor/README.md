@@ -41,6 +41,10 @@ that puts the page numbers into the contents and the index. The names are marked
 with Word index entries, so after editing the book, updating the fields rebuilds
 the index.
 
+The files name no fonts and embed none: Word uses its own defaults and a Lao
+font on the computer that opens them, so line and page breaks can differ a
+little from one computer to another.
+
 All its wording and headings are in `export_text.py`. No names of people or
 places are kept in the code or in a file: each export finds them again, in the
 database (every village, site, district, province, participant and ethnic group)

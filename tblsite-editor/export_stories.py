@@ -18,7 +18,6 @@ import db
 import export_text as words
 
 LAOS_TIME = timezone(timedelta(hours=7))
-LAO_FONT, LATIN_FONT = "Phetsarath OT", "Times New Roman"
 LAO_MONTHS = ("ມັງກອນ ກຸມພາ ມີນາ ເມສາ ພຶດສະພາ ມິຖຸນາ "
               "ກໍລະກົດ ສິງຫາ ກັນຍາ ຕຸລາ ພະຈິກ ທັນວາ").split()
 
@@ -107,10 +106,6 @@ def _style(style, size, bold=False):
     font.size, font.bold = Pt(size), bold
     font.color.rgb = RGBColor(0, 0, 0)
     rpr = style.element.get_or_add_rPr()
-    fonts = rpr.get_or_add_rFonts()
-    fonts.attrib.clear()                    # the template's theme fonts would win
-    for slot, name in (("ascii", LATIN_FONT), ("hAnsi", LATIN_FONT), ("eastAsia", LAO_FONT), ("cs", LAO_FONT)):
-        fonts.set(qn(f"w:{slot}"), name)
     # Lao is "complex script" to Word, which has its own size and weight
     for tag, value in (("w:szCs", str(size * 2)), ("w:bCs", "1" if bold else "0")):
         element = rpr.find(qn(tag))
@@ -125,8 +120,20 @@ def clean(text):
     return re.sub(r"[\x00-\x08\x0b-\x1f\ufffe\uffff]", "", str(text))
 
 
+def say_lao(doc):
+    """Tell Word the complex script is Lao, so that it picks a Lao font itself.
+
+    No font is named: the styles keep Word's theme fonts, which vary by script.
+    """
+    for lang in doc.styles.element.iter(qn("w:lang")):
+        lang.set(qn("w:bidi"), "lo-LA")
+    for lang in doc.settings.element.iter(qn("w:themeFontLang")):
+        lang.set(qn("w:bidi"), "lo-LA")
+
+
 def set_up(doc):
-    """Letter paper and the two fonts."""
+    """Letter paper, type sizes and the Lao language."""
+    say_lao(doc)
     page = doc.sections[0]
     page.page_width, page.page_height = Inches(8.5), Inches(11)
     page.left_margin = page.right_margin = page.top_margin = page.bottom_margin = Inches(1)

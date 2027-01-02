@@ -43,6 +43,18 @@ def test_file_names_are_the_lao_village_safe_and_distinct():
     assert export_stories.file_names(stories) == ["ບ້ານກກກ.docx", "ບ້ານກກກ 2.docx", "ກ ຂ.docx", "story 10.docx"]
 
 
+def test_no_font_is_named_and_the_complex_script_is_lao():
+    for data in (export_stories.document(STORY), export_book.book([STORY], sorted)):
+        parts = zipfile.ZipFile(io.BytesIO(data))
+        body, styles, settings = (parts.read(f"word/{n}.xml").decode() for n in ("document", "styles", "settings"))
+        assert "<w:rFonts" not in body
+        for name in ("Normal", "Heading 1", "Heading 2"):     # a named font has no "Theme" in its slot
+            fonts = docx.Document(io.BytesIO(data)).styles[name].element.rPr
+            found = [] if fonts is None or fonts.rFonts is None else fonts.rFonts.attrib
+            assert all(slot.endswith(("Theme", "cstheme")) for slot in found)
+        assert 'w:bidi="lo-LA"' in styles and re.search(r'<w:themeFontLang [^>]*w:bidi="lo-LA"', settings)
+
+
 def test_upload_script_takes_only_a_plain_docx_name():
     for bad in (["../x.docx"], ["a/b.docx"], ["-P.docx"], ["x.sh"], ["a.docx", "b"], []):
         assert subprocess.run(["bash", str(SCRIPT), *bad], capture_output=True, input=b"").returncode == 2
