@@ -735,6 +735,14 @@ def render_all_sites_map(rows: List[dict]) -> str:
     return "\n".join(parts)
 
 
+# the catalog covers Lao PDR; these sites stay in the database and the search index
+NOT_IN_CATALOG = {"Thailand"}
+
+
+def catalog_rows(rows):
+    return [r for r in rows if (r.get("country_s") or "").strip() not in NOT_IN_CATALOG]
+
+
 def main():
     if len(sys.argv) not in (3, 4, 5):
         print("Usage: python generate_site_catalog.py merged_sites.tsv <local|aws> [stories.json [derivatives]] > report.html",
@@ -753,7 +761,7 @@ def main():
     path = sys.argv[1]
     with open(path, encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f, delimiter="\t")
-        rows = list(reader)
+        rows = catalog_rows(reader)
 
     if len(sys.argv) >= 4:
         try:
